@@ -1,0 +1,32 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    { "name": "base", "hidden": true, "generator": "Ninja", "binaryDir": "${sourceDir}/build-${presetName}",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" } },
+    { "name": "release", "inherits": "base", "displayName": "Optimised for this machine", "binaryDir": "${sourceDir}/build" },
+    { "name": "portable", "inherits": "base", "displayName": "No -march=native",
+      "cacheVariables": { "JEPA_NATIVE": "OFF" } },
+    { "name": "cuda", "inherits": "base", "displayName": "CUDA backend",
+      "cacheVariables": { "JEPA_CUDA": "ON" } },
+    { "name": "library", "inherits": "base", "displayName": "Library and headers only, for installing",
+      "cacheVariables": { "JEPA_BUILD_TOOLS": "OFF", "JEPA_BUILD_TESTS": "OFF", "JEPA_INSTALL": "ON" } },
+    { "name": "asan", "inherits": "base", "displayName": "ASAN and UBSAN, as in CI",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo", "GGML_OPENMP": "OFF",
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined" } }
+  ],
+  "buildPresets": [
+    { "name": "release", "configurePreset": "release" },
+    { "name": "portable", "configurePreset": "portable" },
+    { "name": "cuda", "configurePreset": "cuda" },
+    { "name": "library", "configurePreset": "library" },
+    { "name": "asan", "configurePreset": "asan" }
+  ],
+  "testPresets": [
+    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },
+    { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true } }
+  ]
+}

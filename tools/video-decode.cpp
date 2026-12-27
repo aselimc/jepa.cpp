@@ -264,7 +264,7 @@ bool have_ffmpeg(std::string * why) {
         *why = "cannot run '" + (cached == 1 ? ffprobe_bin() : ffmpeg_bin()) + "'. --video decodes clips with "
                "ffmpeg; install it (apt install ffmpeg / brew install ffmpeg / conda install -c "
                "conda-forge ffmpeg), or point $JEPA_FFMPEG and $JEPA_FFPROBE at one. Without ffmpeg, "
-               "decode the clip with scripts/video_frames.py and pass --frames-npy.";
+               "decode the clip with scripts/bench/video_frames.py and pass --frames-npy.";
     }
     return false;
 }

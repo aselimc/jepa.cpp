@@ -45,6 +45,16 @@ jobs:
       - name: ctest
         run: ctest --test-dir build --output-on-failure
 
+      # An installed prefix has to work from outside the tree: a tool finds its libraries, and a project
+      # that knows only the prefix can find_package(jepa), link and run.
+      - name: install and consume
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/prefix"
+          "$RUNNER_TEMP/prefix/bin/jepa-info" --version
+          cmake -S tests/consumer -B "$RUNNER_TEMP/consumer" -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/prefix"
+          cmake --build "$RUNNER_TEMP/consumer"
+          "$RUNNER_TEMP/consumer/consumer"
+
       - name: stage the tools
         run: |
           mkdir -p dist
@@ -187,9 +197,37 @@ jobs:
         working-directory: python
         run: python -m pytest tests -q
 
+  # V-JEPA 2.1 at every released size against Meta's own classes, on random weights: the ViT-L, g and G
+  # checkpoints are too large to fetch here, and this still covers the converter, loader and graph.
+  synthetic-parity:
+    name: v-jepa 2.1 structure parity
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/checkout@v4
+        with:
+          repository: facebookresearch/vjepa2
+          ref: 204698b45b3712590f06245fbfba32d3be539812
+          path: tmp/vjepa2-src
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: install
+        run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install ./python gguf timm einops
+
+      - name: compare
+        run: python scripts/parity/synthetic_parity.py --vjepa2-src tmp/vjepa2-src
+
   # The generated artifacts have to match their sources. matplotlib and numpy are pinned because the
   # figure scripts compare committed SVGs byte for byte and another matplotlib re-emits glyph paths
-  # differently (scripts/gen_results_figure.py explains this at the top of the file).
+  # differently (scripts/docs/gen_results_figure.py explains this at the top of the file).
   checks:
     name: generated docs and scripts
     runs-on: ubuntu-24.04
@@ -207,29 +245,29 @@ jobs:
           pip install "numpy==2.5.2" "matplotlib==3.11.1"
 
       - name: docs/api.md matches include/jepa.h
-        run: python scripts/gen_api_md.py --check
+        run: python scripts/docs/gen_api_md.py --check
 
       - name: the results figures match their artifacts
         run: |
-          python scripts/gen_results_figure.py --check
-          python scripts/gen_hero_figure.py --check
+          python scripts/docs/gen_results_figure.py --check
+          python scripts/docs/gen_hero_figure.py --check
 
-      # docs/benchmarks.md has no CI gate: scripts/gen_benchmarks_md.py rebuilds it from the sweep
+      # docs/benchmarks.md has no CI gate: scripts/docs/gen_benchmarks_md.py rebuilds it from the sweep
       # directory tmp/bench, which is git-ignored and measured on a known-idle box. Its `--check`
       # flag is the local gate. What CI can prove is that tests/results/benchmarks{,-gpu}.json still
       # render the same figures, which the step above does.
       - name: the accuracy tables match tests/results/accuracy-image.json
-        run: python scripts/render_accuracy_md.py --check
+        run: python scripts/docs/render_accuracy_md.py --check
 
       # tests/results/server-bench.json is committed, so this one needs no measurement to check.
       - name: the serving tables match tests/results/server-bench.json
-        run: python scripts/render_serving_md.py --check
+        run: python scripts/docs/render_serving_md.py --check
 
       - name: the site builds
         run: mkdocs build --strict
 
       - name: shellcheck
-        run: shellcheck -S warning scripts/*.sh
+        run: shellcheck -S warning scripts/*.sh scripts/*/*.sh
 
   # The suites that need weights. The GGUFs and the PyTorch reference dumps live on the Hugging Face
   # hub; while they are not published the job reports that and stops, rather than failing every pull

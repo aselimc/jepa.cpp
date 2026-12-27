@@ -53,7 +53,11 @@ jobs:
       # package_release.sh refuses to package a tree whose jepa-info --version disagrees with the
       # tag, so a tag ahead of CMakeLists.txt fails here rather than shipping a mislabelled archive.
       - name: package
-        run: scripts/package_release.sh --version "$VERSION" --build-dir build-release --out-dir dist
+        run: |
+          # tags up to v0.5.0 keep the script at its old path; workflow_dispatch can rebuild those
+          script=scripts/release/package_release.sh
+          [ -x "$script" ] || script=scripts/package_release.sh
+          "$script" --version "$VERSION" --build-dir build-release --out-dir dist
 
       - name: smoke test the archive
         run: |

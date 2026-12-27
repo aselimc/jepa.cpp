@@ -1,0 +1,10 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+# ggml installs its package file into the same prefix
+find_dependency(ggml HINTS ${CMAKE_CURRENT_LIST_DIR}/../ggml)
+
+include(${CMAKE_CURRENT_LIST_DIR}/jepa-targets.cmake)
+set_property(TARGET jepa::jepa APPEND PROPERTY INTERFACE_LINK_LIBRARIES ggml::ggml)
+check_required_components(jepa)

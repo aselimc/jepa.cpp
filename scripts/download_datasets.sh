@@ -27,7 +27,7 @@ fi
 for s in train val test; do echo "ucf101-subset $s: $(ls "$D/ucf101-subset/UCF101_subset/$s" | wc -l) classes, $(find "$D/ucf101-subset/UCF101_subset/$s" -name '*.avi' | wc -l) clips"; done
 
 # --- Something-Something-v2: manual, and deliberately not automated here --------------------------
-# The SSv2 validation accuracy benchmark (scripts/bench_accuracy_ssv2.py, and the SSv2 section of
+# The SSv2 validation accuracy benchmark (scripts/bench/bench_accuracy_ssv2.py, and the SSv2 section of
 # docs/accuracy.md) needs the full dataset, which is not ours to redistribute: Qualcomm hosts it
 # under its own dataset licence terms and nothing below fetches, mirrors or embeds a byte of it.
 # Fetch it yourself from

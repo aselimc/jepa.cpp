@@ -1,5 +1,5 @@
 // Unit test for src/rope3d.{h,cpp}: V-JEPA 2 / 2.1 3-D RoPE tables + ggml graph application,
-// checked against golden vectors produced by scripts/gen_rope_ref.py (tests/vectors/rope3d/),
+// checked against golden vectors produced by scripts/parity/gen_rope_ref.py (tests/vectors/rope3d/),
 // and for the LeVJEPA block-causal attention mask (jepa_block_causal_mask_f16).
 //
 //   test-ops [vectors_dir] [--budget-model MODEL.gguf]     exit 0 iff every case has max|err| < 1e-5

@@ -2,8 +2,8 @@
 //
 //   test-video --media DIR --ref REF_DIR [--ref REF_DIR ...] [--quiet]
 //
-// Every reference dump written by scripts/dump_reference.py stores, per video sample, the exact THWC
-// uint8 frames PyAV decoded and scripts/video_frames.py's sampler picked, together with the clip's
+// Every reference dump written by scripts/parity/dump_reference.py stores, per video sample, the exact THWC
+// uint8 frames PyAV decoded and scripts/bench/video_frames.py's sampler picked, together with the clip's
 // total frame count, the sampled indices and the source file name. This test decodes the same source
 // file through tools/video-decode.cpp — the `ffmpeg` subprocess `jepa-embed --video` uses — and
 // requires the result to be **identical**: same frame count, same indices, same pixels, byte for

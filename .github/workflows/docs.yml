@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r docs/requirements.txt
-      - run: python scripts/gen_api_md.py --check   # docs/api.md must match include/jepa.h
+      - run: python scripts/docs/gen_api_md.py --check   # docs/api.md must match include/jepa.h
       - run: mkdocs build
       - uses: actions/configure-pages@v5
         with:

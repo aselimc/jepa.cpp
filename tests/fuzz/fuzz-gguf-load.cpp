@@ -15,7 +15,7 @@
 //                 (--seed, --runs).
 //                 build/fuzz-gguf-load --corpus tests/fuzz/corpus --seconds 3600 --fork
 //
-// The corpus comes from scripts/make_fuzz_corpus.py (shrunk-but-loadable minis of lewm-pusht and
+// The corpus comes from scripts/parity/make_fuzz_corpus.py (shrunk-but-loadable minis of lewm-pusht and
 // lejepa-vits16, their truncations, and one-key mutations).
 //
 // `--fork` runs every input in a forked child, so a crash is recorded (as `crash-<n>-sig<k>.gguf`
@@ -315,7 +315,7 @@ int main(int argc, char ** argv) {
     }
 #endif
     if (corpus.empty()) {
-        fprintf(stderr, "no seed corpus in %s — run scripts/make_fuzz_corpus.py first\n", corpus_dir.c_str());
+        fprintf(stderr, "no seed corpus in %s — run scripts/parity/make_fuzz_corpus.py first\n", corpus_dir.c_str());
         return 2;
     }
     if (seconds <= 0 && runs <= 0) runs = 10000;

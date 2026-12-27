@@ -28,7 +28,7 @@
 //     _trim / jepa_ac_rollout_cached) shown to be bit-identical to the explicit-context path;
 //   * `cem`: jepa_ac_plan replaying the random draws Meta's own cem() made, against the plan it
 //     returned.
-// H-JEPA (jepa.family == "hjepa"), against a scripts/hjepa_reference.py dump of the authors' modules:
+// H-JEPA (jepa.family == "hjepa"), against a scripts/parity/hjepa_reference.py dump of the authors' modules:
 //   * the encoder on every frame (token map of frame 0, the CLS rows) and jepa_hjepa_embed;
 //   * per level: jepa_hjepa_lift, jepa_hjepa_action_encode (including the short trailing chunk),
 //     jepa_hjepa_action_embed, jepa_hjepa_predict, and jepa_hjepa_rollout at each dumped history;
@@ -163,7 +163,7 @@ static bool exists(const std::string & p) { std::ifstream f(p); return (bool) f;
 // H-JEPA
 // ------------------------------------------------------------------------------------------
 // jepa_hjepa_level_plan from one row of a `plan.*.plan` / `plan.hplan.levels` dump (the field order
-// is PLAN_FIELDS of scripts/hjepa_reference.py).
+// is PLAN_FIELDS of scripts/parity/hjepa_reference.py).
 static jepa_hjepa_level_plan plan_from_row(const float * r) {
     jepa_hjepa_level_plan p = jepa_hjepa_level_plan_default();
     p.horizon = (int) r[0];              p.pre_decay_horizon = (int) r[1];
@@ -938,7 +938,7 @@ static void run_ac(jepa_context * ctx, jepa_model * model, const std::string & r
 // The `rollout_seed2` sample: the same K x H rollout, but from TWO observed context frames, with the
 // real action between them as `seed_actions`. Meta's own loop never has more than one context frame,
 // so the fixture was produced by running THEIR predictor on a conditioning layout the dump script
-// fixes explicitly (scripts/dump_reference.py, "5."). This is the only thing that exercises
+// fixes explicitly (scripts/parity/dump_reference.py, "5."). This is the only thing that exercises
 // jepa_ac_rollout_ex's n_seed > 1 path, which the receding-horizon planner of 7.2 lives on.
 static void run_ac_seed2(jepa_context * ctx, jepa_model * model, const std::string & ref,
                          const thresholds & thr, bool gpu) {
@@ -1086,7 +1086,7 @@ static void run_ac_seed2(jepa_context * ctx, jepa_model * model, const std::stri
 }
 
 // The `cem` sample: Meta's own planner, run on the Franka demo data with every torch.randn draw
-// recorded (scripts/dump_reference.py, "6."). torch's RNG cannot be replayed from C++, so the
+// recorded (scripts/parity/dump_reference.py, "6."). torch's RNG cannot be replayed from C++, so the
 // fixture stores the draws and jepa_ac_plan consumes them in the same order — which makes this a
 // test of the ALGORITHM (sampling layout, clamps, elite selection, the unbiased std, the momentum
 // update and the final rounding), the only part that can be wrong.

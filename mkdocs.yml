@@ -55,23 +55,27 @@ validation:
 
 nav:
   - Overview: index.md
-  - Getting started: getting-started.md
-  - Releases: releases.md
-  - Architecture: architecture.md
-  - Serving: serving.md
-  - GGUF format: gguf-schema.md
-  - Benchmarks:
+  - User guide:
+      - Getting started: getting-started.md
+      - Integration: integration.md
+      - Serving: serving.md
+      - Releases: releases.md
+  - Reference:
+      - C API: api.md
+      - GGUF format: gguf-schema.md
+      - Architecture: architecture.md
+  - Results:
       - Performance: performance.md
       - Accuracy: accuracy.md
-  - C API: api.md
+  - Research:
+      - Models and papers: papers.md
+      - Parity: parity.md
+      - Quantization: quantization.md
+      - Benchmarks (raw): benchmarks.md
+      - Image accuracy (Imagenette): accuracy-image.md
+      - Video accuracy (UCF-101, SSv2): accuracy-video.md
   - Internals:
       - Converter: converter.md
       - V-JEPA tensor & RoPE notes: vjepa-notes.md
       - ggml notes: ggml-notes.md
       - Fixtures & golden references: fixtures.md
-  - Appendix — raw reports:
-      - Parity: parity.md
-      - Benchmarks (raw): benchmarks.md
-      - Quantization: quantization.md
-      - Image accuracy (Imagenette): accuracy-image.md
-      - Video accuracy (UCF-101, SSv2): accuracy-video.md
