@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(jepa_consumer C CXX)
+find_package(jepa 0.5 REQUIRED)
+add_executable(consumer main.c)
+set_target_properties(consumer PROPERTIES LINKER_LANGUAGE CXX)
+target_link_libraries(consumer PRIVATE jepa::jepa)

@@ -10,7 +10,7 @@
 #
 # `test-parity` runs two passes per file: the stored reference input (needs ref/) and jepa.cpp's own
 # preprocessing of the source media (needs media/). The dumps are regenerable instead of downloadable
-# with scripts/dump_reference.py --model all (needs the torch venv and the source checkpoints).
+# with scripts/parity/dump_reference.py --model all (needs the torch venv and the source checkpoints).
 #
 # The clip list is hard-coded on purpose: the golden references in tests/fixtures/ref are tied to these exact
 # files, so discovery via the HF listing API (which returns HTML, not JSON, for datasets without a loading
@@ -18,6 +18,7 @@
 #   curl -sL https://huggingface.co/api/datasets/nateraw/kinetics-mini/tree/main/val/marching
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/scripts/env.sh"
 D="${JEPA_FIXTURES_DIR:-$ROOT/tests/fixtures/media}"
 R="$ROOT/tests/fixtures/ref"
 DS="jepacpp/jepa.cpp-fixtures"
@@ -29,7 +30,7 @@ case "$what" in -h|--help) sed -n '2,13p' "$0"; exit 0;; esac
 get() { # get <url> <dest>
   if [ -s "$2" ]; then return; fi
   echo "  get $1"
-  curl -sSL --retry 5 --retry-delay 3 -o "$2.part" "$1" && mv "$2.part" "$2"
+  hfcurl -sSL --retry 5 --retry-delay 3 -o "$2.part" "$1" && mv "$2.part" "$2"
 }
 
 if [ "$what" = all ] || [ "$what" = media ]; then

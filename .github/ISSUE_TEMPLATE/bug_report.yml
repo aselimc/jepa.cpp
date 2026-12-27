@@ -1,0 +1,15 @@
+name: Bug report
+description: A crash, a wrong result, a file that should load, or a build failure
+labels: [bug]
+body:
+  - type: textarea
+    attributes: { label: What happened, description: "The command or code you ran, its output, and what you expected." }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Version, description: "`jepa-info --version`, or the commit" }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Platform, description: "OS, CPU, GPU, compiler; how it was installed" }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Model file, description: "Name and dtype, or the output of `jepa-info -m FILE`" }

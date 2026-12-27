@@ -451,6 +451,84 @@ static void test_loader() {
 }
 
 // --------------------------------------------------------------------------------------------
+// 1a. V-JEPA 2.1 hierarchical outputs: the levels, and the predictor that reads all of them
+// --------------------------------------------------------------------------------------------
+static void test_v21_hier() {
+    forge_opts o = forge_v21(2);
+    o.v21_embed_levels = 1;          // the first predictor layer takes one level, the metadata says two
+    forge(tmp("v1.gguf"), o); load_case("load/hier-predictor-embed-width", tmp("v1.gguf"));
+    o = forge_v21(3);                // more levels than the encoder has
+    forge(tmp("v2.gguf"), o); load_case("load/hier-more-levels-than-encoder", tmp("v2.gguf"));
+    o = forge_v21(2); o.v21_drop_hier_norm = true;
+    forge(tmp("v3.gguf"), o); load_case("load/hier-level-without-norm", tmp("v3.gguf"));
+    o = forge_v21(1); o.v21_unsorted_layers = true;
+    forge(tmp("v4.gguf"), o); load_case("load/hier-layers-unsorted", tmp("v4.gguf"));
+
+    const int N = 2 * 16;            // 2 frames of 4x4 patches, tubelet 1
+    std::vector<float> px((size_t) 3 * 2 * 8 * 8);
+    for (size_t i = 0; i < px.size(); i++) px[i] = 0.1f * (float) ((int) (i * 13 % 29) - 14);
+    const jepa_input in = { px.data(), 1, 3, 2, 8, 8 };
+    for (int hier_in : { 1, 2 }) {
+        const std::string tag = "hier" + std::to_string(hier_in) + "/";
+        const std::string path = tmp(("v21-" + std::to_string(hier_in) + ".gguf").c_str());
+        forge(path, forge_v21(hier_in));
+        jepa_model * m = jepa_model_load(path.c_str(), false);
+        if (!m) { printf("FAIL %sloads: %s\n", tag.c_str(), jepa_error_text()); g_fail++; continue; }
+        jepa_context_params cp = jepa_context_default_params();
+        cp.n_threads = 2;
+        jepa_context * c = jepa_context_new(m, cp);
+        const int D = jepa_model_embed_dim(m);
+        check((tag + "metadata").c_str(),
+              jepa_model_n_hier(m) == 2 && jepa_model_pred_input_dim(m) == hier_in * D, false);
+
+        jepa_output last = {}, all = {}, out = {};
+        const bool ran = jepa_encode(c, &in, &last) == 0 && jepa_encode_hier(c, &in, &all) == 0;
+        check((tag + "encode-hier-shape").c_str(),
+              ran && last.dim == D && all.dim == 2 * D && last.n_tokens == N && all.n_tokens == N, false);
+        if (ran) {
+            // The last level goes through enc.hier_norm.1, the plain output through enc.norm; the
+            // converter writes the same tensor to both and so does forge(), so they are bit-equal.
+            // The first level comes from an earlier block and must not be.
+            bool same = true, differ = false;
+            for (int64_t r = 0; r < N; r++) {
+                same   &= memcmp(all.data + r * 2 * D + D, last.data + r * D, (size_t) D * sizeof(float)) == 0;
+                differ |= memcmp(all.data + r * 2 * D,     last.data + r * D, (size_t) D * sizeof(float)) != 0;
+            }
+            check((tag + "last-level-is-jepa_encode").c_str(), same, false);
+            check((tag + "first-level-is-not").c_str(), differ, false);
+
+            const jepa_output & right = hier_in == 1 ? last : all, & wrong = hier_in == 1 ? all : last;
+            check((tag + "predict").c_str(),
+                  jepa_predict(c, &right, nullptr, N / 2, nullptr, N, &out) == 0 && out.n_tokens == N && out.dim == 12, false);
+            jepa_free(out.data);
+            out = {};
+            jepa_error_reset();
+            check((tag + "predict-refuses-other-width").c_str(),
+                  jepa_predict(c, &wrong, nullptr, N / 2, nullptr, N, &out) != 0 && jepa_error_text()[0] != 0);
+        }
+        jepa_free(last.data);
+        jepa_free(all.data);
+        jepa_error_reset();
+        check((tag + "encode-hier-null-ctx").c_str(), jepa_encode_hier(nullptr, &in, &out) != 0, false);
+        jepa_context_free(c);
+        jepa_model_free(m);
+    }
+    // an encoder with a single output says so instead of returning it under another name
+    const std::string plain = tmp("v21-none.gguf");
+    forge(plain, forge_opts{});
+    if (jepa_model * m = jepa_model_load(plain.c_str(), false)) {
+        jepa_context * c = jepa_context_new(m, jepa_context_default_params());
+        const jepa_input one = { px.data(), 1, 3, 1, 8, 8 };
+        jepa_output out = {};
+        jepa_error_reset();
+        check("hier/refused-without-levels",
+              jepa_model_n_hier(m) == 0 && jepa_encode_hier(c, &one, &out) != 0 && jepa_error_text()[0] != 0);
+        jepa_context_free(c);
+        jepa_model_free(m);
+    }
+}
+
+// --------------------------------------------------------------------------------------------
 // 1b. H-JEPA: the per-level metadata and tensors, then the entry points on a forged hierarchy
 // --------------------------------------------------------------------------------------------
 static void test_hjepa() {
@@ -896,6 +974,7 @@ int main(int argc, char ** argv) {
     }
 
     test_loader();
+    test_v21_hier();
     test_hjepa();
 
     // Cases that need a real model. The forged one is fine for most of them and is what runs when

@@ -76,7 +76,7 @@ def convert(src: str, out: str, ftype: str = "f16", name: str | None = None,
         raise ValueError("embed_dim not divisible by num_heads")
 
     model_name = name or DEFAULT_NAME
-    source_url = source_url or SOURCE_URL
+    source_url = source_url or f"{SOURCE_URL.rsplit('/', 1)[0]}/{os.path.basename(os.path.normpath(str(src)))}"
     n_tokens = 1 + (n_frames // tub) * (crop // P) ** 2
 
     log(f"[levjepa] {arch}: D={D} L={L} H={H} ffn={ffn} patch={P} tubelet={tub} crop={crop} "

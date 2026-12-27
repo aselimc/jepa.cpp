@@ -299,3 +299,11 @@ Elementwise ops (32 threads, 1M elements, §6 for the `ggml_gelu` trap):
   but the `ref`/`naive` numbers above are 32-thread numbers.
 * `ggml_graph_plan(gf, n_threads, NULL).work_size` gives the CPU work buffer the backend will allocate internally —
   3 MB for flash (per-thread 64×64 tiles), essentially zero for the naive path.
+
+## Updating ggml
+
+The submodule is at `36da5713` (v0.22.0), and every published number was measured there. ggml v1.3.0 was tried on a CPU in
+December 2026. It needs two changes: `ggml_mul_mat_set_prec` and `ggml_flash_attn_ext_set_prec` became `ggml_prec_set_acc`, and
+`ggml_flash_attn_ext` now asserts that query strides are multiples of 16 bytes, which the tiny H-JEPA model
+`test-errors` forges violates (the head widths of 32 and 64 used by the released encoders satisfy it). `ops`, `attn` and `threads` passed. Parity on real weights, speed
+and CUDA were not checked, so the submodule was left where it is.

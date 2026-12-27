@@ -62,15 +62,15 @@ with jepa_cpp.Model("models/gguf/ant_hjepa_l3-seed42-f16.gguf", threads=32) as m
 | | |
 |---|---|
 | `Model(path, device=…, threads=…, flash_attn=…, flash_kv=…, max_batch=…, verbose=…)` | load and build a context; `device` is `"cpu"`, `"cuda:0"`, an index, or `None` to follow `$JEPA_DEVICE` |
-| `encode(x, pool=None, as_video=None)` | one item → `[n_tokens, dim]`, a list → `[batch, n_tokens, dim]`; `pool="mean" / "cls" / "lewm"` collapses each to `[dim]` |
+| `encode(x, pool=None, as_video=None, hierarchical=False)` | one item → `[n_tokens, dim]`, a list → `[batch, n_tokens, dim]`; `pool="mean" / "cls" / "lewm"` collapses each to `[dim]`. `hierarchical=True` returns every V-JEPA 2.1 level, concatenated: `[n_tokens, n_hier * dim]` |
 | `pool(tokens, mode)`, `preprocess(x)`, `load_image(path)`, `token_grid(t, h, w)` | the pieces `encode` is made of |
 | `classify(x)` | attentive-pool head → `Classification(logits, probs, pooled, labels)` with `.top(k)` |
-| `predict(tokens, target, context, mask_index=1, modality="video")` | the masked predictor → `[n_target, out_dim]` |
+| `predict(tokens, target, context, mask_index=1, modality="video")` | the masked predictor → `[n_target, out_dim]`. `tokens` must be `pred_input_dim` wide: use `encode(..., hierarchical=True)` when that is not `embed_dim` (V-JEPA 2.1 ViT-g/G) |
 | `lewm_project(tokens)`, `lewm_project_rows(rows)`, `lewm_predict(embs, actions)`, `lewm_rollout(embs, actions, n_steps)` | the LeWorldModel path |
 | `hjepa_states(image, proprio=None)`, `hjepa_embed`, `hjepa_lift`, `hjepa_action_embed`, `hjepa_action_encode`, `hjepa_predict`, `hjepa_rollout` | the H-JEPA world models; levels are 1-based |
 | `hjepa_plan(states, goals, levels=None, randn=None)`, `hjepa_solve`, `hjepa_plan_cost`, `hjepa_horizons`, `hjepa_default_levels()` | the H-JEPA planner; `jepa_cpp.hjepa_level_plan(**fields)` makes one level's settings |
 | `hjepa_n_levels`, `hjepa_embed_dim(level)`, `hjepa_action_dim(level)`, `hjepa_action_embed_dim(level)`, `hjepa_stride(level)`, `hjepa_n_frames(level)`, `hjepa_proprio_dim`, `hjepa_raw_action_dim`, `hjepa_frameskip`, `hjepa_norm_stats(column)`, `hjepa_action_prior(level)` | a hierarchy's shape and training statistics |
-| `family`, `name`, `embed_dim`, `patch_size`, `tubelet_size`, `img_size`, `n_frames`, `n_layer`, `n_head`, `has_cls`, `n_registers`, `n_prefix_tokens`, `has_predictor`, `has_head`, `has_projector`, `n_classes`, `labels`, `file_type`, `file_type_name`, `n_bytes`, `device`, `device_name`, `is_gpu`, `is_video` | the model |
+| `family`, `name`, `embed_dim`, `n_hier`, `pred_input_dim`, `patch_size`, `tubelet_size`, `img_size`, `n_frames`, `n_layer`, `n_head`, `has_cls`, `n_registers`, `n_prefix_tokens`, `has_predictor`, `has_head`, `has_projector`, `n_classes`, `labels`, `file_type`, `file_type_name`, `n_bytes`, `device`, `device_name`, `is_gpu`, `is_video` | the model |
 | `threads`, `max_batch`, `last_batch`, `last_compute_ms`, `mul_mat_prec_f32` | the context |
 
 Module level: `jepa_cpp.version()`, `jepa_cpp.devices()`, `jepa_cpp.system_info()`,

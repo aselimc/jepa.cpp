@@ -36,12 +36,12 @@ have no NVIDIA device to test it on. Build one from source with `-DJEPA_CUDA=ON`
 ([CUDA build](getting-started.md#cuda-build)).
 
 ```bash
-V=0.5.0
+V=0.6.0
 curl -sSLO https://github.com/aselimc/jepa.cpp/releases/download/v$V/jepa-$V-linux-x86_64.tar.gz
 curl -sSLO https://github.com/aselimc/jepa.cpp/releases/download/v$V/SHA256SUMS
 sha256sum -c SHA256SUMS
 tar xzf jepa-$V-linux-x86_64.tar.gz
-jepa-$V-linux-x86_64/bin/jepa-info --version        # 0.5.0
+jepa-$V-linux-x86_64/bin/jepa-info --version        # 0.6.0
 ```
 
 `SHA256SUMS` inside the archive lists every packaged file, so `sha256sum -c SHA256SUMS` from the
@@ -52,7 +52,7 @@ unpacked directory checks the contents as well as the download.
 The version is [semantic](https://semver.org/spec/v2.0.0.html) and lives in exactly one place, the
 `project(... VERSION ...)` line of `CMakeLists.txt`. The build compiles it into the library, so
 `jepa_version()` and `jepa-info --version` report it and a tag cannot disagree with the binaries it
-publishes — `scripts/package_release.sh` refuses to package a tree where it does.
+publishes — `scripts/release/package_release.sh` refuses to package a tree where it does.
 
 While the major version is **0**:
 

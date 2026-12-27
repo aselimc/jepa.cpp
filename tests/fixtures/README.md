@@ -9,8 +9,8 @@ or regenerated locally:
 ```bash
 scripts/download_fixtures.sh                     # media (8 COCO jpgs + 6 Kinetics-mini clips) + all of ref/
 scripts/download_fixtures.sh ref lewm-pusht      # or: media | ref | ref <model>...
-scripts/dump_reference.py --model all            # regenerate ref/ instead (~1 min on 32 cores; needs the torch venv)
-scripts/compare.py OUT_DIR tests/fixtures/ref/<model>   # jepa.cpp output vs reference, non-zero exit on regression
+scripts/parity/dump_reference.py --model all            # regenerate ref/ instead (~1 min on 32 cores; needs the torch venv)
+scripts/parity/compare.py OUT_DIR tests/fixtures/ref/<model>   # jepa.cpp output vs reference, non-zero exit on regression
 ```
 
 The dataset carries `ref/` only. The COCO images and the Kinetics clips stay at their own sources
@@ -133,7 +133,7 @@ GELU), then a final LayerNorm(192). `pred_next = pred_proj(out[:, -1])` (same ML
 ## compare.py
 
 ```
-scripts/compare.py A B [--topk 5] [--tensors t1,t2] [--skip frames_u8] [--min-cos 0.9999] [--max-rel 1e-3] [--max-abs X]
+scripts/parity/compare.py A B [--topk 5] [--tensors t1,t2] [--skip frames_u8] [--min-cos 0.9999] [--max-rel 1e-3] [--max-abs X]
                        [--min-top1 1.0] [--min-topk F] [--json rows.json] [--quiet]
 ```
 

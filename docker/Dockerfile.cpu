@@ -27,7 +27,7 @@ COPY ggml ./ggml
 #   build host happened to have. The engine's arithmetic follows the ISA, so a native image would
 #   also be an image whose numbers depend on where it was built.
 # BUILD_SHARED_LIBS=OFF: one binary rather than a binary plus four libggml*.so, which is what
-#   scripts/package_release.sh ships for the same reason.
+#   scripts/release/package_release.sh ships for the same reason.
 # JEPA_BUILD_TESTS=OFF: the suites want the git-ignored fixtures, which are not in the context.
 RUN cmake -S . -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \

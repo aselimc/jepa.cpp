@@ -7,7 +7,7 @@
 q4_k, q5_k, q6_k). This page has the rule, the CLI, the file sizes and the measured accuracy of every type against
 the PyTorch references, plus a recommendation. All numbers below were produced without the C++ graph: the
 quantized weights were dequantized in Python and pushed through the numpy reference graphs
-(`scripts/gguf_dequant_selftest.py`), so they isolate the *weight* error from any kernel error.
+(`scripts/parity/gguf_dequant_selftest.py`), so they isolate the *weight* error from any kernel error.
 
 ## The rule
 
@@ -97,7 +97,7 @@ row is quantized from its f32 file rather than its f16 one, so its ratios are ha
 ## How the accuracy was measured
 
 ```
-scripts/gguf_dequant_selftest.py --gguf models/gguf/<model>-<type>.gguf --ref tests/fixtures/ref/<model> [--samples N|names] [--json out.json]
+scripts/parity/gguf_dequant_selftest.py --gguf models/gguf/<model>-<type>.gguf --ref tests/fixtures/ref/<model> [--samples N|names] [--json out.json]
 ```
 
 reads the GGUF with the python `gguf` package, dequantizes every tensor (`gguf.quants.dequantize`), runs the numpy
@@ -105,7 +105,7 @@ graph of `scripts/jepa_convert/selftest.py` (`ijepa`, `hfvit`, `lewm`: encoder, 
 adaLN predictor; `levjepa`: the video encoder with its CLS row and block-causal mask) or of
 `scripts/jepa_convert/vjepa2_numpy_ref.py` (`vjepa2`, `vjepa2_1`: encoder with 3-D RoPE,
 attentive-pool head, full-context predictor) on the **stored `input` tensors** of the reference set
-(`tests/fixtures/README.md`, same preprocessed pixels as the PyTorch run) and compares with `scripts/compare.py`
+(`tests/fixtures/README.md`, same preprocessed pixels as the PyTorch run) and compares with `scripts/parity/compare.py`
 metrics: per-token cosine (mean and worst token), `rel_max = max|a-b| / max|b|`, `rel_fro = ||a-b|| / ||b||`, and for
 `logits` the top-1 / top-5 agreement. The exit status uses the Q8_0 threshold of `docs/architecture.md` (worst token
 cosine >= 0.999); `--min-cos` relaxes it. The f32 rows of the tables are the floor of the method (numpy f32 vs
@@ -421,13 +421,13 @@ for t in q8_0 q6_k q5_k q4_k q4_0; do build/jepa-quantize models/gguf/ijepa_vith
 for m in vjepa2_1-vitb-384 vjepa2-vitl-fpc64-256 vjepa2-vitl-fpc16-256-ssv2; do for t in q8_0 q4_k q4_0; do build/jepa-quantize models/gguf/$m-f16.gguf models/gguf/$m-$t.gguf $t -t 32; done; done
 for t in q8_0 q4_k q4_0; do build/jepa-quantize models/gguf/levjepa-vitl16-f32.gguf models/gguf/levjepa-vitl16-$t.gguf $t -t 32; done
 # accuracy rows (32 numpy threads; ViT-H: 2 images, V-JEPA 2 ViT-L: the 16-frame clips)
-$PY scripts/gguf_dequant_selftest.py --gguf models/gguf/lejepa-vits16-pretrain-in1k-q8_0.gguf --ref tests/fixtures/ref/lejepa-vits16 --threads 32
-$PY scripts/gguf_dequant_selftest.py --gguf models/gguf/lewm-pusht-q8_0.gguf --ref tests/fixtures/ref/lewm-pusht --threads 32
-$PY scripts/gguf_dequant_selftest.py --gguf models/gguf/ijepa_vith14_1k-q8_0.gguf --ref tests/fixtures/ref/ijepa-vith14-1k --samples 2 --threads 32
-$PY scripts/gguf_dequant_selftest.py --gguf models/gguf/vjepa2_1-vitb-384-q8_0.gguf --ref tests/fixtures/ref/vjepa2_1-vitb-384 --threads 32
-$PY scripts/gguf_dequant_selftest.py --gguf models/gguf/vjepa2-vitl-fpc16-256-ssv2-q8_0.gguf --ref tests/fixtures/ref/vjepa2-vitl-fpc16-256-ssv2 --threads 32
-$PY scripts/gguf_dequant_selftest.py --gguf models/gguf/vjepa2-vitl-fpc64-256-q8_0.gguf --ref tests/fixtures/ref/vjepa2-vitl-fpc64-256 --samples archery_f16,bowling_f16 --threads 32
-$PY scripts/gguf_dequant_selftest.py --gguf models/gguf/levjepa-vitl16-q8_0.gguf --ref tests/fixtures/ref/levjepa-vitl16 --threads 32
+$PY scripts/parity/gguf_dequant_selftest.py --gguf models/gguf/lejepa-vits16-pretrain-in1k-q8_0.gguf --ref tests/fixtures/ref/lejepa-vits16 --threads 32
+$PY scripts/parity/gguf_dequant_selftest.py --gguf models/gguf/lewm-pusht-q8_0.gguf --ref tests/fixtures/ref/lewm-pusht --threads 32
+$PY scripts/parity/gguf_dequant_selftest.py --gguf models/gguf/ijepa_vith14_1k-q8_0.gguf --ref tests/fixtures/ref/ijepa-vith14-1k --samples 2 --threads 32
+$PY scripts/parity/gguf_dequant_selftest.py --gguf models/gguf/vjepa2_1-vitb-384-q8_0.gguf --ref tests/fixtures/ref/vjepa2_1-vitb-384 --threads 32
+$PY scripts/parity/gguf_dequant_selftest.py --gguf models/gguf/vjepa2-vitl-fpc16-256-ssv2-q8_0.gguf --ref tests/fixtures/ref/vjepa2-vitl-fpc16-256-ssv2 --threads 32
+$PY scripts/parity/gguf_dequant_selftest.py --gguf models/gguf/vjepa2-vitl-fpc64-256-q8_0.gguf --ref tests/fixtures/ref/vjepa2-vitl-fpc64-256 --samples archery_f16,bowling_f16 --threads 32
+$PY scripts/parity/gguf_dequant_selftest.py --gguf models/gguf/levjepa-vitl16-q8_0.gguf --ref tests/fixtures/ref/levjepa-vitl16 --threads 32
 # V-JEPA 2.1 q8_0 against the Meta PyTorch model on random inputs (the converter's own reference script also dequantizes)
 $PY scripts/jepa_convert/vjepa2_numpy_ref.py --gguf models/gguf/vjepa2_1-vitb-384-q8_0.gguf --meta models/vjepa2_1/vjepa2_1_vitb_dist_vitG_384.pt --vjepa2-src tmp/vjepa2-src
 ```

@@ -43,6 +43,14 @@ struct forge_opts {
     int  hj_window = 1;                // anything but 1 is unsupported and has to be refused
     bool hj_bad_qkv_shape = false;     // lvl.1.pred.blk.0.attn_qkv.weight at the wrong width
     bool hj_stride_past_chunk = false; // level-2 stride larger than the action encoder's position table
+    // A complete, loadable V-JEPA 2.1 file (jepa.family = "vjepa2_1") whose masked predictor reads
+    // `v21_hier_in` of the encoder's hierarchical levels, which is what separates ViT-g/G (4) from
+    // ViT-B/L (1). Set through forge_v21(), which also picks widths the 3-D RoPE accepts.
+    bool v21 = false;
+    int  v21_hier_in = 1;
+    int  v21_embed_levels = 0;         // levels pred.embed.0 is shaped for (0 = v21_hier_in)
+    bool v21_drop_hier_norm = false;   // a declared level without its LayerNorm
+    bool v21_unsorted_layers = false;  // hier_layers not ascending
     int  n_registers = 0;
     int  extra_patch_in = 0;            // +N on enc.patch_embed.weight ne[0]: a shape mismatch
     int  ln1_len = 0;                   // 0 = embed_dim; anything else is a norm weight that cannot broadcast
@@ -57,6 +65,17 @@ struct forge_opts {
     float pre_std0 = 0.229f;
     int  pre_resize_short = 8, pre_crop = 8;
 };
+
+// Two encoder blocks, one level per block, a one-block predictor; 8x8 input, patch 2, tubelet 1.
+static forge_opts forge_v21(int hier_in) {
+    forge_opts o;
+    o.family = "vjepa2_1";
+    o.v21 = true;
+    o.v21_hier_in = hier_in;
+    o.embed_dim = 16;      // head_dim 8: the smallest width with a non-empty RoPE band per axis
+    o.n_layer = 2;
+    return o;
+}
 
 static ggml_tensor * add_t(ggml_context * ctx, gguf_context * gg, const char * name,
                            int64_t ne0, int64_t ne1, ggml_type type = GGML_TYPE_F32) {
@@ -98,12 +117,28 @@ static void forge(const std::string & path, const forge_opts & o) {
     gguf_set_val_i32(gg, "jepa.enc.tubelet_size", 1);
     gguf_set_val_i32(gg, "jepa.enc.n_frames", 1);
     gguf_set_val_i32(gg, "jepa.enc.n_registers", o.n_registers);
-    gguf_set_val_bool(gg, "jepa.enc.cls_token", true);
+    gguf_set_val_bool(gg, "jepa.enc.cls_token", !o.v21);
     gguf_set_val_bool(gg, "jepa.enc.qkv_fused", true);
     gguf_set_val_str(gg, "jepa.enc.act", o.act);
-    gguf_set_val_str(gg, "jepa.enc.pos_type", "learned");
+    gguf_set_val_str(gg, "jepa.enc.pos_type", o.v21 ? "rope3d" : "learned");
     gguf_set_val_f32(gg, "jepa.enc.ln_eps", o.ln_eps);
     if (o.attn_mode) gguf_set_val_str(gg, "jepa.enc.attn_mode", o.attn_mode);
+    enum { V21_P = 16, V21_PF = 32, V21_OUT = 12, V21_MASKS = 2 };
+    if (o.v21) {
+        const int32_t layers[2] = { o.v21_unsorted_layers ? 1 : 0, o.v21_unsorted_layers ? 0 : 1 };
+        gguf_set_arr_data(gg, "jepa.enc.hier_layers", GGUF_TYPE_INT32, layers, 2);
+        gguf_set_val_str(gg, "jepa.enc.rope_freq_layout", "interleaved");
+        gguf_set_val_str(gg, "jepa.pred.kind", "masked");
+        gguf_set_val_i32(gg, "jepa.pred.embed_dim", V21_P);
+        gguf_set_val_i32(gg, "jepa.pred.n_layer", 1);
+        gguf_set_val_i32(gg, "jepa.pred.n_head", 2);
+        gguf_set_val_i32(gg, "jepa.pred.ffn_dim", V21_PF);
+        gguf_set_val_i32(gg, "jepa.pred.n_mask_tokens", V21_MASKS);
+        gguf_set_val_i32(gg, "jepa.pred.out_dim", V21_OUT);
+        gguf_set_val_i32(gg, "jepa.pred.n_hier_in", o.v21_hier_in);
+        gguf_set_val_i32(gg, "jepa.pred.grid_size", o.img / o.patch);
+        gguf_set_val_str(gg, "jepa.pred.rope_freq_layout", "interleaved");
+    }
     if (o.pred_kind) gguf_set_val_str(gg, "jepa.pred.kind", o.pred_kind);
     if (o.ac_pred) {
         gguf_set_val_str(gg, "jepa.pred.kind", "ac");
@@ -179,8 +214,8 @@ static void forge(const std::string & path, const forge_opts & o) {
     add_t(ctx, gg, "enc.patch_embed.weight", patch_in, D,
           o.quantize_patch_embed ? GGML_TYPE_Q4_0 : GGML_TYPE_F32);
     add_t(ctx, gg, "enc.patch_embed.bias", D, 0);
-    if (!o.drop_cls_tensor) add_t(ctx, gg, "enc.cls_token", D, 0, o.f16_cls_token ? GGML_TYPE_F16 : GGML_TYPE_F32);
-    add_t(ctx, gg, "enc.pos_embed", D, n_pos);
+    if (!o.drop_cls_tensor && !o.v21) add_t(ctx, gg, "enc.cls_token", D, 0, o.f16_cls_token ? GGML_TYPE_F16 : GGML_TYPE_F32);
+    if (!o.v21) add_t(ctx, gg, "enc.pos_embed", D, n_pos);
     if (o.n_registers > 0) add_t(ctx, gg, "enc.reg_tokens", D, o.n_registers);
     for (int i = 0; i < o.n_layer; i++) {
         const std::string p = "enc.blk." + std::to_string(i) + ".";
@@ -205,6 +240,34 @@ static void forge(const std::string & path, const forge_opts & o) {
     }
     add_t(ctx, gg, "enc.norm.weight", D, 0);
     add_t(ctx, gg, "enc.norm.bias", D, 0);
+
+    if (o.v21) {
+        auto lin = [&](const std::string & n, int64_t n_in, int64_t n_out) {
+            add_t(ctx, gg, (n + ".weight").c_str(), n_in, n_out);
+            add_t(ctx, gg, (n + ".bias").c_str(), n_out, 0);
+        };
+        auto norm = [&](const std::string & n, int64_t d) {
+            add_t(ctx, gg, (n + ".weight").c_str(), d, 0);
+            add_t(ctx, gg, (n + ".bias").c_str(), d, 0);
+        };
+        norm("enc.hier_norm.0", D);
+        if (!o.v21_drop_hier_norm) norm("enc.hier_norm.1", D);
+        if (o.v21_hier_in > 1) {
+            lin("pred.embed.0", D * (o.v21_embed_levels > 0 ? o.v21_embed_levels : o.v21_hier_in), D);
+            lin("pred.embed.2", D, V21_P);
+        } else {
+            lin("pred.embed", D, V21_P);
+        }
+        add_t(ctx, gg, "pred.mask_tokens", V21_P, V21_MASKS);
+        norm("pred.blk.0.ln1", V21_P);
+        lin("pred.blk.0.attn_qkv", V21_P, 3 * V21_P);
+        lin("pred.blk.0.attn_out", V21_P, V21_P);
+        norm("pred.blk.0.ln2", V21_P);
+        lin("pred.blk.0.ffn_up", V21_P, V21_PF);
+        lin("pred.blk.0.ffn_down", V21_PF, V21_P);
+        norm("pred.norm", V21_P);
+        lin("pred.proj", V21_P, V21_OUT);
+    }
 
     if (o.ac_pred && !o.ac_drop_tensors) {
         const int64_t Dp = o.ac_pred_dim, Fp = o.ac_pred_ffn;

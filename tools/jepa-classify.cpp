@@ -5,7 +5,7 @@
 //   jepa-classify -m ssv2.gguf -i f0.jpg -i f1.jpg ... [-k 5] [--json out.json]
 //
 // `--video` decodes the container with ffmpeg (tools/video-decode.cpp) and samples `--frames` frames
-// uniformly over the whole clip — the sampler of scripts/video_frames.py on the same decoded rgb24
+// uniformly over the whole clip — the sampler of scripts/bench/video_frames.py on the same decoded rgb24
 // frames, so it produces the tensor `--frames-npy` would have read from that script's output.
 // `--frames-npy` takes a THWC uint8 .npy (exactly what tests/fixtures/ref/<model>/<sample>.frames_u8.npy
 // holds); `-i` images are used as the frames of one clip, in the order given, and may have different
@@ -42,7 +42,7 @@ static void usage(const char * argv0) {
         "  --logits out.npy  save the raw logits as float32 .npy\n"
         "  --dump-input F    save the preprocessed NCTHW clip as float32 .npy\n"
         "  --dump-frames F   save the sampled frames as a THWC uint8 .npy (the layout\n"
-        "                    scripts/video_frames.py writes, for comparing the two routes)\n", argv0);
+        "                    scripts/bench/video_frames.py writes, for comparing the two routes)\n", argv0);
 }
 
 static double now_ms() {
@@ -199,7 +199,7 @@ int main(int argc, char ** argv) {
         }
         n_frames = (int) images.size();
     }
-    // The sampled frames as one THWC uint8 array — the layout scripts/video_frames.py writes, so the
+    // The sampled frames as one THWC uint8 array — the layout scripts/bench/video_frames.py writes, so the
     // --video and --frames-npy routes can be diffed byte for byte. Written before the tubelet repeat
     // below, which is jepa-classify's own padding and not part of that tensor.
     if (!dump_frames.empty()) {

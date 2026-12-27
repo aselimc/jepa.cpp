@@ -11,19 +11,19 @@ git submodule update --init ggml
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build -j 32
 
 # the whole matrix at 32 threads (every f32/f16/q8_0 GGUF in models/gguf, every mode it supports)
-scripts/bench_all.sh 32
+scripts/bench/bench_all.sh 32
 
 # the q4 encoder rows, appended (the size/speed trade-off; --include-quants alone adds q5/q6 too)
-scripts/bench_all.sh 32 --keep --include-quants --only '\-(q4_0|q4_k)$' --modes encoder
+scripts/bench/bench_all.sh 32 --keep --include-quants --only '\-(q4_0|q4_k)$' --modes encoder
 
 # the big configurations at 96 threads, appended to the same tmp/bench directory
-scripts/bench_all.sh 96 --keep --only 'ijepa.*-f16|vjepa2-vitl.*-f16|vjepa2_1.*-f16'
+scripts/bench/bench_all.sh 96 --keep --only 'ijepa.*-f16|vjepa2-vitl.*-f16|vjepa2_1.*-f16'
 
 # a single configuration by hand
 build/jepa-bench -m models/gguf/vjepa2-vitl-fpc64-256-f16.gguf --frames 64 --threads 32,96 --md
 ```
 
-`bench_all.sh` writes one JSON per (file, mode, shape) into `tmp/bench/` plus a `meta.json`, then rebuilds this document with `scripts/gen_benchmarks_md.py --bench-dir tmp/bench --ref-dir tests/fixtures/ref --parity docs/parity.md -o docs/benchmarks.md --results-json tests/results/benchmarks.json`. `tmp/bench/` is git-ignored; the committed `tests/results/benchmarks.json` is the machine-readable twin of every table below, one row per configuration, so a number quoted elsewhere in the repo can be traced without it. It passes each file's `--ftype-label` from the filename: `general.file_type` records the most common stored tensor type, and a q4_k mix falls back to q4_0 for every tensor whose rows are not a multiple of the 256-element super-block, so the small models' q4_k files read back as q4_0 and would otherwise be tabulated as such (`ftype_gguf` in the JSONs keeps what the file actually says).
+`bench_all.sh` writes one JSON per (file, mode, shape) into `tmp/bench/` plus a `meta.json`, then rebuilds this document with `scripts/docs/gen_benchmarks_md.py --bench-dir tmp/bench --ref-dir tests/fixtures/ref --parity docs/parity.md -o docs/benchmarks.md --results-json tests/results/benchmarks.json`. `tmp/bench/` is git-ignored; the committed `tests/results/benchmarks.json` is the machine-readable twin of every table below, one row per configuration, so a number quoted elsewhere in the repo can be traced without it. It passes each file's `--ftype-label` from the filename: `general.file_type` records the most common stored tensor type, and a q4_k mix falls back to q4_0 for every tensor whose rows are not a multiple of the 256-element super-block, so the small models' q4_k files read back as q4_0 and would otherwise be tabulated as such (`ftype_gguf` in the JSONs keeps what the file actually says).
 
 ## Box and build
 
@@ -415,7 +415,7 @@ Worst case for the predictor: context = target = **every** token, i.e. a sequenc
 
 ## GPU (CUDA)
 
-The same `tools/jepa-bench`, the same synthetic input, one CUDA device instead of the CPU backend (`-DJEPA_CUDA=ON`, then `--gpu N`). These tables are keyed by device and accumulation precision where the ones above are keyed by thread count, which is why they have an artifact of their own: `tests/results/benchmarks-gpu.json`, written by `scripts/bench_gpu.sh` and read back by this generator.
+The same `tools/jepa-bench`, the same synthetic input, one CUDA device instead of the CPU backend (`-DJEPA_CUDA=ON`, then `--gpu N`). These tables are keyed by device and accumulation precision where the ones above are keyed by thread count, which is why they have an artifact of their own: `tests/results/benchmarks-gpu.json`, written by `scripts/bench/bench_gpu.sh` and read back by this generator.
 
 Every row is the best of 5 runs after 2 warmups, and the warmups are not a formality: ggml's CUDA backend captures a CUDA graph once it has seen the same topology and the same tensor addresses twice in a row, so from the third call the encoder is one graph launch instead of hundreds of kernel launches. `ms sd` is the spread of the measured runs and is the width to read a difference between two rows against.
 
@@ -424,13 +424,13 @@ cmake -S . -B build-cuda -G Ninja -DCMAKE_BUILD_TYPE=Release -DJEPA_CUDA=ON \
   && cmake --build build-cuda -j 32
 
 # the PyTorch baseline of the last table (needs a CUDA-enabled torch)
-python scripts/torch_gpu_baseline.py --device 0 -o tmp/bench-gpu/torch-gpu.json
+python scripts/bench/torch_gpu_baseline.py --device 0 -o tmp/bench-gpu/torch-gpu.json
 
-# every configuration in scripts/bench_gpu.grid on device 0, then this section and its JSON
-scripts/bench_gpu.sh 0
+# every configuration in scripts/bench/bench_gpu.grid on device 0, then this section and its JSON
+scripts/bench/bench_gpu.sh 0
 ```
 
-The configurations live in `scripts/bench_gpu.grid`, one line per (model, mode, shape, dtypes), and are the ones [performance.md](performance.md) publishes. Without `--gpu-dir` the generator rebuilds this section straight out of `tests/results/benchmarks-gpu.json`, so the document survives the loss of `tmp/bench-gpu/` — which is git-ignored — without the card.
+The configurations live in `scripts/bench/bench_gpu.grid`, one line per (model, mode, shape, dtypes), and are the ones [performance.md](performance.md) publishes. Without `--gpu-dir` the generator rebuilds this section straight out of `tests/results/benchmarks-gpu.json`, so the document survives the loss of `tmp/bench-gpu/` — which is git-ignored — without the card.
 
 ### Card and build
 
@@ -571,7 +571,7 @@ Measurement sessions (one `bench_gpu.sh` invocation each):
 | vjepa2_1-vitb-384 | f16 | 16f 384x384 | 4 608 | 43.4 | 44.4 | 0.98x |
 | vjepa2_1-vitb-384 | f16 | 64f 384x384 | 18 432 | 429 | 446 | 0.96x |
 
-f16 accumulation hands the `mul_mat`s cuBLAS' own f16 compute type instead of forcing F32. Which of the two a family defaults to is decided per family by the parity sweep `scripts/gpu_prec_sweep.sh` and by these milliseconds together (`tests/results/gpu-prec.json`, and `docs/performance.md` *Accumulation precision on a GPU*); `--gpu-prec` and `$JEPA_GPU_PREC` select either one for any run. The cost is a strong function of the shape — it is what holds the small image models back against the long clips' twenties in the speed-up column above — and it is largest on I-JEPA, whose tier the faster setting does not clear.
+f16 accumulation hands the `mul_mat`s cuBLAS' own f16 compute type instead of forcing F32. Which of the two a family defaults to is decided per family by the parity sweep `scripts/bench/gpu_prec_sweep.sh` and by these milliseconds together (`tests/results/gpu-prec.json`, and `docs/performance.md` *Accumulation precision on a GPU*); `--gpu-prec` and `$JEPA_GPU_PREC` select either one for any run. The cost is a strong function of the shape — it is what holds the small image models back against the long clips' twenties in the speed-up column above — and it is largest on I-JEPA, whose tier the faster setting does not clear.
 
 ### Predictor, head and world model on a GPU
 
@@ -632,7 +632,7 @@ These are the synthetic-input graphs of the *Masked predictor*, *Attentive-pool 
 | vjepa2-vitl-fpc64-256 | 64f 256x256 | 8 192 | 305 | 148.1 | 836.4 | 2.1x | 0.83 |
 | levjepa-vitl16 | 16f 224x224 | 3 137 | 87.6 | 58.75 | 224.3 | 1.5x | 0.68 |
 
-`scripts/torch_gpu_baseline.py` on the same device: torch 2.13.0+cu130, transformers 5.16.1, batch 1, TF32 off, 3 warmup + 7 timed forwards, cuda.synchronize() around each, on the stored preprocessed tensor of a reference fixture — the same pixels, not merely the same shape. `VJEPA2Model` runs with `skip_predictor=True`, so its forward is the encoder alone. `torch fp16 peak GiB` is `max_memory_allocated` after the warmups, one model per precision, so it is the steady-state device footprint of that precision and nothing else.
+`scripts/bench/torch_gpu_baseline.py` on the same device: torch 2.13.0+cu130, transformers 5.16.1, batch 1, TF32 off, 3 warmup + 7 timed forwards, cuda.synchronize() around each, on the stored preprocessed tensor of a reference fixture — the same pixels, not merely the same shape. `VJEPA2Model` runs with `skip_predictor=True`, so its forward is the encoder alone. `torch fp16 peak GiB` is `max_memory_allocated` after the warmups, one model per precision, so it is the steady-state device footprint of that precision and nothing else.
 
 ### PyTorch batched, eager against `torch.compile`
 
@@ -659,7 +659,7 @@ These are the synthetic-input graphs of the *Masked predictor*, *Attentive-pool 
 | vjepa2-vitl-fpc64-256 | 64f 256x256 | fp32 | eager | 861.161 | – | – | 1.2 | – | – |
 | vjepa2-vitl-fpc64-256 | 64f 256x256 | fp32 | compile | 868.312 | – | – | 1.1 | – | – |
 
-`scripts/torch_gpu_baseline.py --device 1 --batch 1,8,32 --compile`: the fixture tensor repeated along the batch axis, which is the axis `jepa-bench --batch` sweeps, so the two engines are timed on the same work. `torch.compile` is warmed up before timing, so its compilation is not in these milliseconds — a served model pays it once. This is a session of its own on the second card, kept apart from the batch-1 baseline above rather than merged into it.
+`scripts/bench/torch_gpu_baseline.py --device 1 --batch 1,8,32 --compile`: the fixture tensor repeated along the batch axis, which is the axis `jepa-bench --batch` sweeps, so the two engines are timed on the same work. `torch.compile` is warmed up before timing, so its compilation is not in these milliseconds — a served model pays it once. This is a session of its own on the second card, kept apart from the batch-1 baseline above rather than merged into it.
 
 Configurations the baseline could not measure, and why:
 
@@ -692,4 +692,4 @@ Configurations the baseline could not measure, and why:
 
 ---
 
-Generated by `scripts/gen_benchmarks_md.py` from 113 runs in `tmp/bench` and 104 GPU runs in `tmp/bench-gpu`. Cross-check against `docs/parity.md` (same graphs, real fixture inputs) and `docs/quantization.md` (accuracy per dtype).
+Generated by `scripts/docs/gen_benchmarks_md.py` from 113 runs in `tmp/bench` and 104 GPU runs in `tmp/bench-gpu`. Cross-check against `docs/parity.md` (same graphs, real fixture inputs) and `docs/quantization.md` (accuracy per dtype).

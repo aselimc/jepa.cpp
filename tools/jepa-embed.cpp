@@ -9,7 +9,7 @@
 //   jepa-embed -m levjepa-vitl16.gguf -i cat.jpg --pool cls    # a still image -> repeated to 16 frames
 //
 // --video decodes the container with ffmpeg (tools/video-decode.cpp) and samples --frames frames
-// uniformly over the whole clip — the sampler of scripts/video_frames.py, on the same decoded rgb24
+// uniformly over the whole clip — the sampler of scripts/bench/video_frames.py, on the same decoded rgb24
 // frames — so `--video clip.mp4` and `--frames-npy` on that script's output of the same clip give
 // the same feature, bit for bit. --frames defaults to the model's own jepa.enc.n_frames.
 //
@@ -22,9 +22,9 @@
 // centre crop land them all on the model's crop x crop) and the CHW planes are then concatenated
 // into the NCTHW clip.
 //
-// --frames-list reads one THWC-uint8 .npy clip path per line (scripts/video_frames.py writes them),
+// --frames-list reads one THWC-uint8 .npy clip path per line (scripts/bench/video_frames.py writes them),
 // encodes every clip with one model load and one context, and writes the pooled vectors as a single
-// [n_clips, D] float32 .npy in list order — what scripts/bench_accuracy_video.py consumes.
+// [n_clips, D] float32 .npy in list order — what scripts/bench/bench_accuracy_video.py consumes.
 #include "jepa.h"
 #include "jepa-args.h"
 #include "jepa-frames.h"
@@ -71,7 +71,7 @@ static void usage(const char * argv0) {
         "  --print-n N       print the first N values of each vector (default 8; 0 = none)\n"
         "  --dump-input F    save the preprocessed NCTHW input of the last batch as float32 .npy\n"
         "  --dump-frames F   save the last item's sampled frames as a THWC uint8 .npy — the tensor\n"
-        "                    scripts/video_frames.py writes, for comparing the two routes\n", argv0);
+        "                    scripts/bench/video_frames.py writes, for comparing the two routes\n", argv0);
 }
 
 static double now_ms() {
@@ -103,7 +103,7 @@ struct item {
 static std::string g_dump_frames;
 static bool g_video_verbose = false;    // --time: say what the decoder found in each clip
 
-// Save the frames as one THWC uint8 .npy — the layout scripts/video_frames.py writes, so a
+// Save the frames as one THWC uint8 .npy — the layout scripts/bench/video_frames.py writes, so a
 // `--video` run and that script can be diffed byte for byte.
 static void dump_frames(const std::vector<const uint8_t *> & fp, const std::vector<int> & fh,
                         const std::vector<int> & fw) {
@@ -509,7 +509,7 @@ int main(int argc, char ** argv) {
                 wall_s / (double) items.size(), (double) items.size() / wall_s);
     }
     if (!json_path.empty()) {
-        // field names kept as scripts/bench_accuracy_video.py reads them (n_clips == n_items here)
+        // field names kept as scripts/bench/bench_accuracy_video.py reads them (n_clips == n_items here)
         std::ofstream j(json_path);
         j << "{\n  \"model\": \"" << model_path << "\",\n"
           << "  \"file_type\": \"" << jepa_model_file_type_name(model) << "\",\n"

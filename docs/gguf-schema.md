@@ -82,7 +82,7 @@ Sincos tables are **precomputed at conversion** for the training grid (`enc.pos_
 | `jepa.pred.kind` | `masked` (I-JEPA / V-JEPA / V-JEPA 2 / 2.1) · `ac` (V-JEPA 2-AC, see the family note) · `lewm` |
 | `jepa.pred.embed_dim`, `n_layer`, `n_head`, `ffn_dim` | |
 | `jepa.pred.n_mask_tokens` | 10 (V-JEPA 2), 8 (2.1) |
-| `jepa.pred.out_dim` | width of `pred.proj` output (enc_dim for V-JEPA 2; teacher_dim / n_hier_in = 1664 for 2.1 ViT-B) |
+| `jepa.pred.out_dim` | width of `pred.proj` output (enc_dim for V-JEPA 2; 2.1: 1664, the teacher width, for ViT-B/L; `n_hier_in` × enc_dim, one block per level, for g/G) |
 | `jepa.pred.rope_freq_layout`, `jepa.pred.rope_interpolate`, `jepa.pred.rope_ref_grid`, `jepa.pred.grid_size` | predictor RoPE convention (2.1: `interleaved`, **not** interpolated, mask ids decoded on the fixed `img_size/patch` grid = `grid_size`) |
 | `jepa.pred.n_hier_in` | 2.1: number of hierarchical encoder outputs concatenated into `pred.embed` (1 for ViT-B/L, 4 for g/G) |
 | `jepa.pred.modality_embed`, `jepa.pred.context_proj` | 2.1: `pred.mod_embed_*` / `pred.proj_context.*` present |

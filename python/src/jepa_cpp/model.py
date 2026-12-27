@@ -351,6 +351,16 @@ class Model:
         return bool(_api.jepa_model_has_predictor(self._mp))
 
     @property
+    def n_hier(self) -> int:
+        """Encoder levels ``encode(..., hierarchical=True)`` returns (0 = not available)."""
+        return int(_api.jepa_model_n_hier(self._mp))
+
+    @property
+    def pred_input_dim(self) -> int:
+        """Row width :meth:`predict` expects of its ``tokens`` (0 = no masked predictor)."""
+        return int(_api.jepa_model_pred_input_dim(self._mp))
+
+    @property
     def has_head(self) -> bool:
         return bool(_api.jepa_model_has_head(self._mp))
 
@@ -545,7 +555,14 @@ class Model:
             _api.jepa_free(ctypes.cast(p, ctypes.c_void_p))
 
     # --- encoding ------------------------------------------------------------------------------
-    def encode(self, x, *, pool: str | None = None, as_video: bool | None = None) -> np.ndarray:
+    def encode(
+        self,
+        x,
+        *,
+        pool: str | None = None,
+        as_video: bool | None = None,
+        hierarchical: bool = False,
+    ) -> np.ndarray:
         """Encode one item or a batch of them.
 
         ``x`` is a path, an ``uint8 [H, W, 3]`` image, an ``uint8 [T, H, W, 3]`` stack of frames,
@@ -558,7 +575,17 @@ class Model:
 
         Returns ``[n_tokens, dim]`` for one item and ``[batch, n_tokens, dim]`` for a batch; with
         ``pool`` set to ``"mean"``, ``"cls"`` or ``"lewm"``, ``[dim]`` and ``[batch, dim]``.
+
+        ``hierarchical=True`` (V-JEPA 2.1, :attr:`n_hier` > 0) returns every encoder level the
+        model was trained to expose instead of the last one, concatenated on the feature axis:
+        ``[n_tokens, n_hier * dim]``. It is what :meth:`predict` needs when
+        :attr:`pred_input_dim` is wider than :attr:`embed_dim` (ViT-g and ViT-G), and cannot be
+        combined with ``pool``.
         """
+        if hierarchical and pool is not None:
+            raise ValueError("hierarchical=True returns token rows; pool them yourself")
+        if hierarchical and self.n_hier == 0:
+            raise ValueError(f"{self.name} has no hierarchical encoder outputs")
         if pool is not None and pool not in ("mean", "cls", "lewm"):
             raise ValueError(f"pool must be None, 'mean', 'cls' or 'lewm', got {pool!r}")
         if pool == "cls" and not self.has_cls:
@@ -567,7 +594,7 @@ class Model:
             raise ValueError(f"{self.name} has no enc.proj projector")
 
         items, batched = self._items_of(x, as_video)
-        rows = self._encode_items(items)
+        rows = self._encode_items(items, hierarchical=hierarchical)
         if pool is not None:
             rows = [self._pool_one(r, pool) for r in rows]
         return np.stack(rows) if batched else rows[0]
@@ -602,8 +629,11 @@ class Model:
                 raise JepaError(_why(f"pooling ({mode}) failed"))
             return _output_to_numpy(out)[0]
 
-    def _encode_items(self, items: list[np.ndarray]) -> list[np.ndarray]:
+    def _encode_items(
+        self, items: list[np.ndarray], *, hierarchical: bool = False
+    ) -> list[np.ndarray]:
         """Encode preprocessed ``[3, T, H, W]`` items, grouping equal shapes into one graph."""
+        encode = _api.jepa_encode_hier if hierarchical else _api.jepa_encode
         out: list[np.ndarray] = []
         i = 0
         with self._lock:
@@ -619,7 +649,7 @@ class Model:
                 inp = jepa_input(_f32_ptr(block), len(group), c, t, h, w)
                 enc = jepa_output()
                 _api.jepa_error_reset()
-                if _api.jepa_encode(ctx, ctypes.byref(inp), ctypes.byref(enc)) != 0:
+                if encode(ctx, ctypes.byref(inp), ctypes.byref(enc)) != 0:
                     raise JepaError(
                         _why(f"encoding {len(group)} item(s) of shape {group[0].shape}")
                     )
@@ -712,7 +742,8 @@ class Model:
         """Predict encoder features at ``target`` token ids given ``context`` ones.
 
         ``tokens`` is one item's encoder output ``[n_tokens, dim]`` (what :meth:`encode` returns
-        with ``pool=None``). ``context`` and ``target`` are token ids into that grid; passing
+        with ``pool=None``; with ``hierarchical=True`` as well when :attr:`pred_input_dim` says the
+        predictor reads the concatenated levels). ``context`` and ``target`` are token ids into that grid; passing
         ``None`` for either means ``0..n-1``, in which case give the count as ``n_context`` /
         ``n_target``. ``modality`` selects V-JEPA 2.1's ``pred.mod_embed_img`` vs
         ``pred.mod_embed_video`` — ``"video"`` (the C default of ``jepa_predict`` /

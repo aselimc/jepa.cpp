@@ -4,7 +4,7 @@ Speed and memory, measured. Every figure on this page is copied from a measureme
 each table names its source. The CPU tables have a committed machine-readable twin,
 `tests/results/benchmarks.json`, and the GPU tables have one of their own,
 `tests/results/benchmarks-gpu.json`: a GPU row is keyed by device and accumulation precision rather
-than by thread count, so `scripts/bench_gpu.sh` sweeps and writes it separately and
+than by thread count, so `scripts/bench/bench_gpu.sh` sweeps and writes it separately and
 [benchmarks.md](benchmarks.md#gpu-cuda) renders it as its own section of the raw report.
 
 ## Environment
@@ -116,7 +116,7 @@ scale](assets/results-latency.svg)
 
 *Both tables above in one picture: the bar is the millisecond, the white mark inside a jepa.cpp CPU
 bar is the same run at 96 threads, and a hatched PyTorch bar is a forward that does more work than
-ours, i.e. an upper bound. `scripts/gen_results_figure.py --split` redraws it.*
+ours, i.e. an upper bound. `scripts/docs/gen_results_figure.py --split` redraws it.*
 
 ## Accumulation precision on a GPU
 
@@ -126,7 +126,7 @@ accumulates in half. The first is 177× more accurate against the CPU (4.6e-03 �
 error) and it is the setting a GPU context marks its GEMMs with **per family**. Two measurements
 decide each family, and neither is a judgement call:
 
-* **does the family still clear its GPU parity tier with f16 accumulation?** `scripts/gpu_prec_sweep.sh`
+* **does the family still clear its GPU parity tier with f16 accumulation?** `scripts/bench/gpu_prec_sweep.sh`
   runs `test-parity` over every fixture sample of every dtype at both settings.
   [The tiers](parity.md#parity-on-a-gpu-gpu) are unchanged — this measurement chooses which side of
   them a family lands on and never moves them.
@@ -175,11 +175,11 @@ a GPU.
 
 ```bash
 # the parity half — every family, every dtype, both settings
-scripts/gpu_prec_sweep.sh 1 --timing-repeat 4
+scripts/bench/gpu_prec_sweep.sh 1 --timing-repeat 4
 
 # the speed half, paired with each family's default row (and the batch rows of the next section)
 SEL='^(ijepa_vith14_1k|lejepa-vits16-pretrain-in1k|lewm-pusht|vjepa2_1-vitb-384|levjepa-vitl16|vjepa2-vitl-fpc64-256)'
-scripts/bench_gpu.sh 1 --merge --only "$SEL"' encoder ((T1|T16|T64) f16|T1 q8_0|T[0-9]+B[0-9]+ (f16|q8_0))$'
+scripts/bench/bench_gpu.sh 1 --merge --only "$SEL"' encoder ((T1|T16|T64) f16|T1 q8_0|T[0-9]+B[0-9]+ (f16|q8_0))$'
 
 # either setting by hand, on any tool
 JEPA_GPU_PREC=f16 build-cuda/jepa-embed -m models/gguf/ijepa_vith14_1k-f16.gguf --gpu 1 ...
@@ -227,7 +227,7 @@ encoder's own, but a clip already fills the card:
 | V-JEPA 2 ViT-L fpc64 | 16 f 256², 2 048 tokens | 47.02 | 47.64 |
 | V-JEPA 2.1 ViT-B/384 | 16 f 384², 4 608 tokens | 43.38 | 43.63 |
 
-**Against PyTorch on the same card** (`scripts/torch_gpu_baseline.py --device 1 --batch 1,8,32
+**Against PyTorch on the same card** (`scripts/bench/torch_gpu_baseline.py --device 1 --batch 1,8,32
 --compile`, the fixture tensor repeated along the batch axis, `torch.compile` warmed up before
 timing so its compilation is not in the milliseconds):
 
@@ -262,7 +262,7 @@ allocation.
 
 ```bash
 build-cuda/jepa-bench -m models/gguf/ijepa_vith14_1k-q8_0.gguf --gpu 1 --batch 8 --md
-tmp/venv-cuda/bin/python scripts/torch_gpu_baseline.py --device 1 --batch 1,8,32 --compile \
+tmp/venv-cuda/bin/python scripts/bench/torch_gpu_baseline.py --device 1 --batch 1,8,32 --compile \
     --max-batch-tokens 32768 -o tmp/bench-gpu/torch-gpu-batched.json
 ```
 
@@ -337,7 +337,7 @@ LeVJEPA pays 0.0902 ns per score element against the unmasked encoder's 0.0647, 
 mask up to the stride with fully masked rows would make the optimisation reachable from inside
 jepa.cpp; that is a change to a parity-gated attention path and is not made here.
 
-*Source: `tests/results/gpu-profile.json`, `scripts/profile_gpu.py --device 1`. The per-kernel rows,
+*Source: `tests/results/gpu-profile.json`, `scripts/bench/profile_gpu.py --device 1`. The per-kernel rows,
 their launch counts and the arithmetic behind every attribution are in the artifact.*
 
 ## The TensorRT ceiling
@@ -374,9 +374,9 @@ parser's message verbatim.
 
 ```bash
 uv venv tmp/venv-trt && VIRTUAL_ENV=tmp/venv-trt uv pip install tensorrt onnx onnxconverter-common cuda-python
-tmp/venv-cuda/bin/python scripts/tensorrt_baseline.py export  --out-dir tmp/trt
-tmp/venv-trt/bin/python  scripts/tensorrt_baseline.py convert --out-dir tmp/trt
-tmp/venv-trt/bin/python  scripts/tensorrt_baseline.py run --device 1 --dtype fp16 --merge \
+tmp/venv-cuda/bin/python scripts/bench/tensorrt_baseline.py export  --out-dir tmp/trt
+tmp/venv-trt/bin/python  scripts/bench/tensorrt_baseline.py convert --out-dir tmp/trt
+tmp/venv-trt/bin/python  scripts/bench/tensorrt_baseline.py run --device 1 --dtype fp16 --merge \
     --out-dir tmp/trt -o tests/results/tensorrt.json
 ```
 
@@ -432,7 +432,7 @@ PyTorch column is the float32 forward the reference dump recorded at 32 threads
 
 **Which statistic:** every `jepa-bench` figure on this page is the **mean** of the measured runs (its
 headline column; the minimum is printed beside it in parentheses), while
-`scripts/torch_ac_baseline.py` and `scripts/torch_gpu_baseline.py` report the **minimum**. On an idle
+`scripts/bench/torch_ac_baseline.py` and `scripts/bench/torch_gpu_baseline.py` report the **minimum**. On an idle
 card the two differ by about 0.1 % — the K = 64, H = 2 rollout row of
 `tests/results/benchmarks-gpu.json` reads 787.574 ms mean against 786.909 min — so the comparison
 stands, but the columns are not the same estimator and a loaded box would separate them.
@@ -468,7 +468,7 @@ the axis that matters is **K, the candidate count on the graph's batch axis**. `
 reference planner's horizon (`mpc_args["rollout"]`). jepa.cpp is f16, PyTorch is float32 — Meta's
 `ACRoPEAttention` cannot run in pure float16 (its RoPE promotes q/k to float32 while v stays half, and
 `scaled_dot_product_attention` rejects the mix), so float32 is the only PyTorch baseline there is.
-`scripts/torch_ac_baseline.py`, same protocol: best of 5 after 2 warmups with `cuda.synchronize()`.
+`scripts/bench/torch_ac_baseline.py`, same protocol: best of 5 after 2 warmups with `cuda.synchronize()`.
 
 | graph | K | GPU f16 | per candidate | PyTorch f32, same card | per candidate | **GPU speed-up** | CPU f16 t=32 | per candidate |
 |---|---:|---:|---:|---:|---:|---|---:|---:|
@@ -498,15 +498,15 @@ build-cuda/jepa-bench -m models/gguf/vjepa2-ac-vitg-f16.gguf --mode ac         -
 build-cuda/jepa-bench -m models/gguf/vjepa2-ac-vitg-f16.gguf --mode ac-rollout --batch 64 --steps 2 --gpu 1
 build/jepa-bench      -m models/gguf/vjepa2-ac-vitg-f16.gguf --mode ac-rollout --batch 64 --steps 2 -t 32 \
     --repeat 3 --warmup 1
-tmp/venv-cuda/bin/python scripts/torch_ac_baseline.py --device cuda:1 --candidates 1,16,64 --horizon 2
+tmp/venv-cuda/bin/python scripts/bench/torch_ac_baseline.py --device cuda:1 --candidates 1,16,64 --horizon 2
 ```
 
 *These rows are hand-measured with `jepa-bench` rather than taken from
 `tests/results/benchmarks{,-gpu}.json`: `tmp/bench/` was empty in this checkout, and
 `gen_benchmarks_md.py` rebuilds the committed artifacts from the sweep directory alone, so a partial
 run would have truncated every other model's CPU rows. The grid entries that make a future full sweep
-pick these shapes up are in `scripts/bench_gpu.grid` and the `pred_kind = ac` arm of
-`scripts/bench_all.sh`.*
+pick these shapes up are in `scripts/bench/bench_gpu.grid` and the `pred_kind = ac` arm of
+`scripts/bench/bench_all.sh`.*
 
 ### Planning: what a CEM decision costs
 
@@ -542,7 +542,7 @@ share one graph per step, so the card stays saturated and the per-candidate cost
 after about K = 16 (11.0 → 12.4 ms per candidate-step). Doubling K doubles the wall time and doubles
 the candidates scored; it does not get cheaper, and it does not get worse.
 
-**Against PyTorch on the same card** (`scripts/torch_ac_baseline.py --cem`, Meta's predictor, float32
+**Against PyTorch on the same card** (`scripts/bench/torch_ac_baseline.py --cem`, Meta's predictor, float32
 — their `ACRoPEAttention` cannot run in pure float16, see the note above; minimum of 5 runs):
 
 | one CEM iteration, H = 2 | jepa.cpp f16 | PyTorch f32 | **speed-up** |
@@ -579,7 +579,7 @@ build-cuda/jepa-bench -m models/gguf/vjepa2-ac-vitg-f16.gguf --mode ac-rollout -
 build-cuda/jepa-bench -m models/gguf/vjepa2-ac-vitg-f16.gguf --mode ac-rollout --batch 64 --steps 2 --no-cached --gpu 1
 JEPA_MAX_GRAPH_MIB=16384 build-cuda/jepa-bench -m models/gguf/vjepa2-ac-vitg-f16.gguf \
     --mode ac-rollout --batch 256 --steps 4 --gpu 1
-tmp/venv-cuda/bin/python scripts/torch_ac_baseline.py --device cuda:1 --candidates 16,64 --horizon 2 --cem
+tmp/venv-cuda/bin/python scripts/bench/torch_ac_baseline.py --device cuda:1 --candidates 16,64 --horizon 2 --cem
 ```
 
 ### H-JEPA: what one planner call costs
@@ -587,7 +587,7 @@ tmp/venv-cuda/bin/python scripts/torch_ac_baseline.py --device cuda:1 --candidat
 One `jepa_hjepa_plan` call (`tools/jepa-plan`) at the settings of the authors' eval configs, at the horizons of an
 episode's first call, f16 files, wall time in seconds, best of 2. Samples, horizons and iterations are listed level 1
 first; every level may run up to 90 iterations and stops early when its best cost stalls.
-`tests/results/hjepa-plan-timing.json`, written by `scripts/hjepa_batch.py time` on the AMD Ryzen Threadripper PRO 7995WX 96-Cores.
+`tests/results/hjepa-plan-timing.json`, written by `scripts/parity/hjepa_batch.py time` on the AMD Ryzen Threadripper PRO 7995WX 96-Cores.
 
 | preset | samples | horizons | iterations run | 8 threads | 32 threads | 96 threads |
 |---|---|---|---|---:|---:|---:|
@@ -645,7 +645,7 @@ Memory on the card: torch's fp16 peak GPU memory is 1.19 GiB (I-JEPA at 256 toke
 0.83 GiB at 8 192. Each is `max_memory_allocated` after the warmups with one model per precision on
 the device, so it is that precision's own footprint and nothing else.
 
-*Source: `scripts/torch_gpu_baseline.py --device 0`, recorded under `pytorch_gpu` in
+*Source: `scripts/bench/torch_gpu_baseline.py --device 0`, recorded under `pytorch_gpu` in
 `tests/results/benchmarks-gpu.json` and printed in
 [benchmarks.md](benchmarks.md#pytorch-on-the-same-card). The 2026-09-01 re-run reproduces every
 timing on this page to within 2 % except the two I-JEPA rows, the smallest forward of the four:
@@ -813,7 +813,7 @@ levels](assets/results-quantization.svg)
 *The trade-off per dtype, for the two models measured over the full sweep on both backends: the x
 axis is what the file weighs, the y axis is its latency against the same backend's own f16, so a
 point below 1× is faster than f16 and a point to the left is smaller.
-`scripts/gen_results_figure.py --split` redraws it.*
+`scripts/docs/gen_results_figure.py --split` redraws it.*
 
 ### 8-bit inference
 
@@ -838,12 +838,12 @@ predictions are unchanged.
 
 ```bash
 # the whole CPU matrix at 32 threads, then the q4 rows and the 96-thread rows, into tmp/bench/
-scripts/bench_all.sh 32
-scripts/bench_all.sh 32 --keep --include-quants --only '\-(q4_0|q4_k)$' --modes encoder
-scripts/bench_all.sh 96 --keep --only 'ijepa.*-f16|vjepa2-vitl.*-f16|vjepa2_1.*-f16'
+scripts/bench/bench_all.sh 32
+scripts/bench/bench_all.sh 32 --keep --include-quants --only '\-(q4_0|q4_k)$' --modes encoder
+scripts/bench/bench_all.sh 96 --keep --only 'ijepa.*-f16|vjepa2-vitl.*-f16|vjepa2_1.*-f16'
 
 # regenerate the raw report and its JSON twin
-scripts/gen_benchmarks_md.py --bench-dir tmp/bench --ref-dir tests/fixtures/ref \
+scripts/docs/gen_benchmarks_md.py --bench-dir tmp/bench --ref-dir tests/fixtures/ref \
     --parity docs/parity.md -o docs/benchmarks.md --results-json tests/results/benchmarks.json
 
 # one CPU configuration by hand
@@ -853,20 +853,20 @@ build/jepa-bench -m models/gguf/vjepa2-vitl-fpc64-256-f16.gguf --frames 64 --thr
 `bench_all.sh` writes one JSON per (file, mode, shape) plus a `meta.json`; `tmp/bench/` is
 git-ignored and `tests/results/benchmarks.json` is the committed twin.
 
-The GPU tables have their own sweep, `scripts/bench_gpu.sh`, which is the same shape: one
+The GPU tables have their own sweep, `scripts/bench/bench_gpu.sh`, which is the same shape: one
 `jepa-bench` process per configuration into `tmp/bench-gpu/`, then the same generator, then
 `tests/results/benchmarks-gpu.json`. The configurations are the ones this page tabulates and they
-live in `scripts/bench_gpu.grid`, one line per (model, mode, shape, dtypes), so filling in a cell
+live in `scripts/bench/bench_gpu.grid`, one line per (model, mode, shape, dtypes), so filling in a cell
 printed as `–` above is a line in that file rather than a new command.
 
 ```bash
 cmake -S . -B build-cuda -G Ninja -DCMAKE_BUILD_TYPE=Release -DJEPA_CUDA=ON && cmake --build build-cuda -j 16
 
 # the PyTorch baseline of the "GPU against PyTorch" table (needs a CUDA-enabled torch)
-python scripts/torch_gpu_baseline.py --device 0 -o tmp/bench-gpu/torch-gpu.json
+python scripts/bench/torch_gpu_baseline.py --device 0 -o tmp/bench-gpu/torch-gpu.json
 
 # the whole GPU matrix on device 0, best of 5 after 2 warmups, then the raw report and the artifact
-scripts/bench_gpu.sh 0
+scripts/bench/bench_gpu.sh 0
 
 # one GPU configuration by hand
 build-cuda/jepa-bench -m models/gguf/vjepa2-vitl-fpc64-256-q8_0.gguf --frames 64 --gpu 0 \
@@ -876,10 +876,10 @@ build-cuda/jepa-bench -m models/gguf/vjepa2-vitl-fpc64-256-q8_0.gguf --frames 64
 build-cuda/jepa-bench -m models/gguf/ijepa_vith14_1k-f16.gguf --gpu 0 --gpu-prec f16 --md
 
 # the parity side of that default, every family and dtype at both settings
-scripts/gpu_prec_sweep.sh 1 --timing-repeat 4
+scripts/bench/gpu_prec_sweep.sh 1 --timing-repeat 4
 
 # where the GPU time goes, and the attention-tiling and concurrency sweeps
-scripts/profile_gpu.py --device 1 -o tests/results/gpu-profile.json
+scripts/bench/profile_gpu.py --device 1 -o tests/results/gpu-profile.json
 
 # the predictor and LeWM rows, which are test-predictor on the real fixture clips (docs/parity.md)
 build-cuda/test-predictor --vjepa2 models/gguf/vjepa2-vitl-fpc64-256-f16.gguf \

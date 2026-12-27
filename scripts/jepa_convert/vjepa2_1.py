@@ -2,8 +2,8 @@
 """Meta V-JEPA 2.1 torch.hub checkpoint -> jepa.cpp GGUF converter (standalone).
 
 Input: a ``vjepa2_1_*.pt`` pickle from https://dl.fbaipublicfiles.com/vjepa2/ with top-level keys
-``encoder`` (student), ``ema_encoder`` (EMA/target encoder = the one torch.hub loads for the
-distilled ViT-B/ViT-L), ``predictor``, ``opt``, ``scaler``, ``epoch``, ``loss``, ``batch_size``,
+``encoder`` (student), ``ema_encoder`` (the EMA encoder torch.hub loads for the distilled ViT-B and
+ViT-L) or ``target_encoder`` (the one it loads for ViT-g and ViT-G), ``predictor``, ``opt``, ``scaler``, ``epoch``, ``loss``, ``batch_size``,
 ``world_size``, ``lr``.  Parameter names carry a ``module.backbone.`` prefix which is stripped.
 
 Model code: app/vjepa_2_1/models/{vision_transformer,predictor}.py and src/hub/backbones.py of
@@ -65,7 +65,7 @@ HEAD_DIM = 64
 ARCH_BY_DIM = {768: "vit_base", 1024: "vit_large", 1408: "vit_giant_xformers", 1664: "vit_gigantic_xformers"}
 
 # keys of the pickle that are intentionally NOT converted (training state / student encoder)
-DROPPED_TOPLEVEL = ("encoder", "opt", "scaler", "epoch", "loss", "batch_size", "world_size", "lr")
+DROPPED_TOPLEVEL = ("encoder", "ema_encoder", "target_encoder", "opt", "scaler", "epoch", "loss", "batch_size", "world_size", "lr")
 
 
 class JepaGGUFWriter:
@@ -159,6 +159,23 @@ class StateDict:
         return sorted(set(self.t) - self.used)
 
 
+def _load_checkpoint(src: str) -> Any:
+    """torch.load without unpickling code, memory-mapped when the file allows it: the ViT-G pickle also
+    carries the student and the optimizer state, several times the size of what is converted."""
+    try:
+        return torch.load(src, map_location="cpu", weights_only=True, mmap=True)
+    except RuntimeError:  # pre-1.6 (non-zip) pickles cannot be mapped
+        return torch.load(src, map_location="cpu", weights_only=True)
+
+
+def default_encoder_key(ck: dict[str, Any]) -> str:
+    """The state dict src/hub/backbones.py loads: ``ema_encoder`` for the distilled ViT-B/L,
+    ``target_encoder`` for ViT-g/G.  Decided by the predictor's input layer, a single Linear for the
+    former and an MLP over four encoder levels for the latter."""
+    distilled = not any(k.endswith("predictor_embed.0.weight") for k in ck["predictor"])
+    return "ema_encoder" if distilled else "target_encoder"
+
+
 def _write_block(w: JepaGGUFWriter, sd: StateDict, dst: str, src: str) -> None:
     """Meta ``Block``: norm1, attn.qkv (already fused, rows [q;k;v]), attn.proj, norm2, mlp.fc1/fc2."""
     w.tensor(f"{dst}.ln1.weight", sd.get(f"{src}.norm1.weight"))
@@ -176,15 +193,18 @@ def _write_block(w: JepaGGUFWriter, sd: StateDict, dst: str, src: str) -> None:
 
 
 def convert(src: str, out: str, ftype: str = "f16", name: str | None = None, source_url: str | None = None,
-            encoder_key: str = "ema_encoder", img_size: int = HUB_IMG_SIZE, n_frames: int = HUB_NUM_FRAMES,
+            encoder_key: str | None = None, img_size: int = HUB_IMG_SIZE, n_frames: int = HUB_NUM_FRAMES,
             n_head: int | None = None, quiet: bool = False) -> dict[str, Any]:
     """Convert V-JEPA 2.1 pickle `src` to GGUF `out`.  Returns a summary dict."""
     log = (lambda *a: None) if quiet else (lambda *a: print(*a, file=sys.stderr))
     src = os.path.abspath(src)
-    ck = torch.load(src, map_location="cpu", weights_only=True)
-    if not isinstance(ck, dict) or encoder_key not in ck or "predictor" not in ck:
-        raise ValueError(f"{src}: expected a dict with {encoder_key!r} and 'predictor' keys, got {type(ck)}"
+    ck = _load_checkpoint(src)
+    if not isinstance(ck, dict) or "predictor" not in ck:
+        raise ValueError(f"{src}: expected a dict with a 'predictor' key, got {type(ck)}"
                          f" {list(ck)[:12] if isinstance(ck, dict) else ''}")
+    encoder_key = encoder_key or default_encoder_key(ck)
+    if encoder_key not in ck:
+        raise ValueError(f"{src}: no {encoder_key!r} in the checkpoint, it has {sorted(ck)}")
     enc = StateDict(ck[encoder_key], encoder_key)
     prd = StateDict(ck["predictor"], "predictor")
     toplevel = sorted(ck.keys())
@@ -231,7 +251,6 @@ def convert(src: str, out: str, ftype: str = "f16", name: str | None = None, sou
     out_dim_total = prd.get("predictor_proj.weight").shape[0]
     if out_dim_total % n_hier_in:
         raise ValueError(f"predictor_proj out dim {out_dim_total} not divisible by n_hier_in={n_hier_in}")
-    out_dim = out_dim_total // n_hier_in
     has_ctx_proj = prd.has("predictor_proj_context.weight")
     pred_has_mod = prd.has("img_mod_embed")
 
@@ -240,7 +259,7 @@ def convert(src: str, out: str, ftype: str = "f16", name: str | None = None, sou
 
     log(f"[vjepa2_1] {arch} from '{encoder_key}': D={D} L={L} H={n_head} ffn={ffn} patch={P} tubelet={T}"
         f" img={img_size} frames={n_frames} hier={hier} img_pe={has_img_pe} mod_embed={has_mod}"
-        f" | pred D={Dp} L={Lp} H={Hp} ffn={ffn_p} mask_tokens={n_mask} hier_in={n_hier_in} out={out_dim}"
+        f" | pred D={Dp} L={Lp} H={Hp} ffn={ffn_p} mask_tokens={n_mask} hier_in={n_hier_in} out={out_dim_total}"
         f" ctx_proj={has_ctx_proj}")
 
     os.makedirs(os.path.dirname(os.path.abspath(out)) or ".", exist_ok=True)
@@ -290,7 +309,7 @@ def convert(src: str, out: str, ftype: str = "f16", name: str | None = None, sou
     w.u32("jepa.pred.n_head", Hp)
     w.u32("jepa.pred.ffn_dim", ffn_p)
     w.u32("jepa.pred.n_mask_tokens", n_mask)
-    w.u32("jepa.pred.out_dim", out_dim)
+    w.u32("jepa.pred.out_dim", out_dim_total)  # width of pred.proj: all levels, concatenated
     w.u32("jepa.pred.n_hier_in", n_hier_in)
     w.bool("jepa.pred.modality_embed", pred_has_mod)
     w.bool("jepa.pred.context_proj", has_ctx_proj)
@@ -398,8 +417,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ftype", default="f16", choices=sorted(FTYPES))
     ap.add_argument("--name", default=None, help="general.name override (default: checkpoint basename)")
     ap.add_argument("--source-url", default=None)
-    ap.add_argument("--encoder-key", default="ema_encoder", choices=["ema_encoder", "encoder", "target_encoder"],
-                    help="which encoder state dict to export (hub uses ema_encoder for the distilled B/L models)")
+    ap.add_argument("--encoder-key", default=None, choices=["ema_encoder", "encoder", "target_encoder"],
+                    help="which encoder state dict to export (default: the one torch.hub loads: ema_encoder for "
+                         "the distilled ViT-B/L, target_encoder for ViT-g/G)")
     ap.add_argument("--img-size", type=int, default=HUB_IMG_SIZE, help="training crop (hub: 384)")
     ap.add_argument("--n-frames", type=int, default=HUB_NUM_FRAMES, help="training clip length (hub: 64)")
     ap.add_argument("--n-head", type=int, default=None, help="encoder heads (default: embed_dim / 64)")

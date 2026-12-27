@@ -1,10 +1,10 @@
 // Native video ingest for the jepa.cpp tools: a clip file -> THWC uint8 frames, sampled exactly the
-// way scripts/video_frames.py samples them, without Python.
+// way scripts/bench/video_frames.py samples them, without Python.
 //
 // The decode runs `ffmpeg` as a subprocess and reads rgb24 frames off its stdout, so the tools need
 // no build-time dependency and a checkout without ffmpeg loses nothing but this one flag (the
 // `.npy` routes keep working).  The frames ffmpeg writes are bit-identical to the ones PyAV hands
-// scripts/video_frames.py — same libswscale conversion, no scaling on either side — which is what
+// scripts/bench/video_frames.py — same libswscale conversion, no scaling on either side — which is what
 // lets `--video` and `--frames-npy` produce the same tensor for the same clip; see
 // docs/architecture.md "Preprocessing" and tests/test-video.cpp.
 //
@@ -34,7 +34,7 @@ struct clip {
 };
 
 // `n` frames uniformly over `total`, endpoints included — the sampler of
-// scripts/video_frames.py and scripts/dump_reference.py:
+// scripts/bench/video_frames.py and scripts/parity/dump_reference.py:
 //     idx = np.linspace(0, total - 1, n).round().astype(int)
 // numpy rounds halves to even and pins the last sample to `total - 1`; both are reproduced here, so
 // the indices match for every (total, n), including a clip shorter than `n` (indices then repeat).

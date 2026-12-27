@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use jepa.cpp in your research, please cite it, together with the paper of the model you ran (docs/papers.md)."
+type: software
+title: "jepa.cpp: inference for the JEPA family in C/C++"
+authors:
+  - name: "jepa.cpp contributors"
+version: 0.6.0
+date-released: 2026-12-27
+license: MIT
+repository-code: "https://github.com/aselimc/jepa.cpp"
+url: "https://aselimc.github.io/jepa.cpp/"
+keywords: [jepa, self-supervised learning, world models, ggml, inference]

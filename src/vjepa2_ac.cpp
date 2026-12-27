@@ -202,7 +202,7 @@ extern "C" void jepa_ac_normalize(const jepa_model * model, float * rows, int64_
 //   gripper   = clip(pose[6] + action[6], 0, 1)
 // The decomposition of R = Rz(c) Ry(b) Rx(a) is b = asin(-R20), a = atan2(R21, R22),
 // c = atan2(R10, R00); at |R20| = 1 (gimbal lock) scipy pins the third angle to 0, which is the
-// branch below. Verified against scipy on random poses in scripts/dump_reference.py (max |d| is
+// branch below. Verified against scipy on random poses in scripts/parity/dump_reference.py (max |d| is
 // recorded in the vjepa2-ac-vitg manifest).
 extern "C" void jepa_ac_next_state(const jepa_model * model, const float * state, const float * action,
                                    float * out) {

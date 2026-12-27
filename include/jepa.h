@@ -610,6 +610,22 @@ void         jepa_error_reset(void);
 const char * jepa_error_text(void);   // never NULL; "" when nothing was logged since the reset
 
 // ======================================================================================
+// APPEND-ONLY: hierarchical encoder features (V-JEPA 2.1, src/jepa.cpp)
+// ======================================================================================
+
+// V-JEPA 2.1 reads features out of four encoder depths (jepa.enc.hier_layers), each through its own
+// LayerNorm. jepa_encode() returns the last of them; jepa_encode_hier() returns all of them,
+// concatenated along the feature axis in layer order: [n_tokens, n_hier * embed_dim], so columns
+// [k*embed_dim, (k+1)*embed_dim) are level k and the last block equals jepa_encode()'s output.
+//
+// It is also what the masked predictor of the 2.1 ViT-g and ViT-G reads: those were trained on the
+// concatenation, while ViT-B and ViT-L read the last level alone. jepa_model_pred_input_dim() says
+// which one a file wants; jepa_predict* refuses rows of any other width.
+int jepa_model_n_hier(const jepa_model * model);          // levels jepa_encode_hier returns; 0 = not available
+int jepa_model_pred_input_dim(const jepa_model * model);  // row width jepa_predict* expects; 0 = no masked predictor
+int jepa_encode_hier(jepa_context * ctx, const jepa_input * in, jepa_output * out);
+
+// ======================================================================================
 // Thread safety
 //
 // The contract, which tests/test-threads.cpp checks and docs/architecture.md "Robustness"

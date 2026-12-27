@@ -1,4 +1,4 @@
-"""DINOv2 / timm-style ViT checkpoints (OK-AI LeJEPA "ViTv2") -> jepa.cpp GGUF, family "hfvit".
+"""DINOv2 / timm-style ViT checkpoints (OK-AI LeJEPA "ViTv2", LeVLJEPA, VISReg) -> jepa.cpp GGUF, family "hfvit".
 
 Two *source* layouts are understood, both written to the same `enc.*` GGUF layout:
 
@@ -129,9 +129,49 @@ def map_hf_vit(st: SourceTensors, w: JepaWriter, prefix: str, *, n_layer: int, e
     w.add_norm("enc.norm", st.take(prefix + "layernorm.weight"), st.take(prefix + "layernorm.bias"))
 
 
+TORCHVISION_EVAL = {"do_center_crop": True, "crop_size": 224, "resample": 2, "do_normalize": True,  # 2 = bilinear
+                    "image_mean": [0.485, 0.456, 0.406], "image_std": [0.229, 0.224, 0.225]}
+
+
+def _timm_source(src: Path) -> dict | None:
+    """Published stock timm ViTs with a config of their own instead of the OK-AI one, or None.
+
+    LeVLJEPA (arXiv 2607.00784): a repository directory; only the vision encoder is converted.
+    VISReg (arXiv 2606.02572): one repository holds several models, so `src` is the .safetensors file.
+    The preprocessing of both is the torchvision transform of their model cards (PIL bilinear).
+    """
+    repo = src if src.is_dir() else src.parent
+    cfg = read_json(repo / "config.json") if (repo / "config.json").exists() else {}
+    if cfg.get("model_type") == "levljepa":
+        v = cfg["vision_encoder"]
+        return dict(file=repo / "vision_encoder.safetensors", prefix="encoder.", heads=int(v["num_heads"]),
+                    pre={**TORCHVISION_EVAL, "size": {"shortest_edge": 224}}, skip=("pre_proj.", "projector."),
+                    license="cc-by-nc-4.0", url=f"https://huggingface.co/lukaskuhn/{repo.name}",
+                    description="LeVLJEPA vision encoder (timm ViT); the text encoder is not included")
+    if cfg.get("model_type") == "visreg":
+        known = {c["safetensors"]: c for c in cfg["checkpoints"].values()}
+        if src.name not in known:
+            raise SystemExit(f"--src must be one of the files in {repo}: {', '.join(known)}")
+        heads = {"vit_base_patch16_224": 12, "vit_large_patch14_224": 16}[known[src.name]["timm_model"]]
+        return dict(file=src, prefix="", heads=heads, pre={**TORCHVISION_EVAL, "size": {"shortest_edge": 256}},
+                    skip=("proj.",), license="altos-academic-research-license (non-commercial)",
+                    url="https://huggingface.co/altoslabs/visreg", description="VISReg ViT encoder (timm ViT)")
+    return None
+
+
 def convert(src: str | Path, out: str | Path, ftype: str, *, name: str | None = None,
             allow_unmapped: bool = False) -> Path:
     src = Path(src)
+    timm = _timm_source(src)
+    if timm:
+        st = SourceTensors.from_safetensors(timm["file"])
+        pw = st.peek(timm["prefix"] + "patch_embed.proj.weight")
+        cfg = {"embed_dim": pw.shape[0], "patch_size": pw.shape[2], "num_heads": timm["heads"],
+               "depth": st.layer_count(timm["prefix"] + "blocks.{i}.norm1.weight")}
+        pre = preproc_from_hf(timm["pre"])
+        return _write(st, cfg, pre, timm["prefix"], out, ftype, name=name or src.name.removesuffix(".safetensors"),
+                      license=timm["license"], source_url=timm["url"], description=timm["description"],
+                      skip=timm["skip"], allow_unmapped=allow_unmapped)
     cfg = read_json(src / "config.json")
     if cfg.get("model_type") not in ("vitv2", "vitv3", None):
         raise SystemExit(f"{src}/config.json model_type={cfg.get('model_type')!r}; hfvit expects the OK-AI ViTv2 config")
@@ -139,6 +179,15 @@ def convert(src: str | Path, out: str | Path, ftype: str, *, name: str | None = 
     pre = preproc_from_hf(src / "preprocessor_config.json")
 
     prefix = "backbone." if "backbone.patch_embed.proj.weight" in st else ""
+    return _write(st, cfg, pre, prefix, out, ftype, name=name or src.name, license="apache-2.0",
+                  source_url=f"https://huggingface.co/OK-AI/{src.name}",
+                  description="LeJEPA ViT (DINOv2-style ViTv2) encoder from Open-Knowledge-AI lite_ssl",
+                  skip=("cva_module_proj.", "head.", "projection_head.", "mask_token"), allow_unmapped=allow_unmapped)
+
+
+def _write(st: SourceTensors, cfg: dict, pre: dict, prefix: str, out: str | Path, ftype: str, *, name: str,
+           license: str, source_url: str, description: str, skip: tuple[str, ...], allow_unmapped: bool) -> Path:
+    """Write the GGUF. `skip` names the training-only modules, with or without `prefix`."""
     D = int(cfg["embed_dim"])
     L = int(cfg["depth"])
     H = int(cfg["num_heads"])
@@ -162,10 +211,8 @@ def convert(src: str | Path, out: str | Path, ftype: str, *, name: str | None = 
     if n_pos != 1 + (img // P) ** 2:
         raise SystemExit(f"pos_embed has {n_pos} rows, expected 1 + ({img}/{P})^2 = {1 + (img // P) ** 2}")
 
-    model_name = name or src.name
-    w = JepaWriter(out, ftype, name=model_name, family="hfvit", modality="image",
-                   license="apache-2.0", source_url=f"https://huggingface.co/OK-AI/{src.name}",
-                   description="LeJEPA ViT (DINOv2-style ViTv2) encoder from Open-Knowledge-AI lite_ssl")
+    w = JepaWriter(out, ftype, name=name, family="hfvit", modality="image",
+                   license=license, source_url=source_url, description=description)
     hp = {
         "jepa.enc.embed_dim": D,
         "jepa.enc.n_layer": L,
@@ -191,6 +238,5 @@ def convert(src: str | Path, out: str | Path, ftype: str, *, name: str | None = 
         f"eps={eps} act={act} pre={pre['jepa.pre.resize_short']}->{pre['jepa.pre.crop']}/{pre['jepa.pre.resample']}")
 
     map_timm_vit(st, w, prefix, n_layer=L, embed_dim=D, ffn_dim=F, n_registers=R, layer_scale=layer_scale)
-    check_unmapped(st, (prefix + "cva_module_proj.", prefix + "head.", prefix + "projection_head.",
-                        prefix + "mask_token"), allow_unmapped)
+    check_unmapped(st, tuple(prefix + s for s in skip) + skip, allow_unmapped)
     return w.write()

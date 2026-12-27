@@ -2,7 +2,7 @@
 
 Everything the parity suite needs beyond the repository is git-ignored — the converted GGUF files
 under ``models/gguf/`` and the PyTorch golden dumps under ``tests/fixtures/ref/`` (see
-``scripts/download_models.sh``, ``scripts/convert.py`` and ``scripts/dump_reference.py``) — so a
+``scripts/download_models.sh``, ``scripts/convert.py`` and ``scripts/parity/dump_reference.py``) — so a
 missing asset skips a test rather than failing it.
 """
 
@@ -116,7 +116,7 @@ def gguf(name: str) -> pathlib.Path:
 def ref(model: str) -> pathlib.Path:
     p = REF_DIR / model
     if not (p / "manifest.json").is_file():
-        pytest.skip(f"{p} has no reference dump — run scripts/dump_reference.py")
+        pytest.skip(f"{p} has no reference dump — run scripts/parity/dump_reference.py")
     return p
 
 

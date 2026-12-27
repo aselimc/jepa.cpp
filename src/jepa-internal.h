@@ -170,6 +170,8 @@ struct jepa_pred_hparams {
     jepa_act_id proj_act = JEPA_ACT_GELU_ERF;
 
     int head_dim_eff() const { return head_dim > 0 ? head_dim : (n_head > 0 ? embed_dim / n_head : 0); }
+    // masked: encoder levels concatenated into one context row (1 = the final norm's output alone)
+    int hier_in() const { return n_hier_in > 1 ? n_hier_in : 1; }
 };
 
 struct jepa_head_hparams {
@@ -461,10 +463,12 @@ jepa_rope3d_params jepa_encoder_rope_params(const jepa_model * m, int gt, int gh
 
 // Build the video encoder graph for one clip: `inp` [patch_dim, n_tokens] F32 patch rows, `cos_t` /
 // `sin_t` the RoPE tables as graph inputs [head_dim, 1, n_tokens] F32 (jepa_rope3d_tables).
-// Returns the [D, n_tokens] output tensor (after enc.norm == norms_block[-1] for 2.1).
+// Returns the [D, n_tokens] output tensor (after enc.norm == norms_block[-1] for 2.1), or with
+// `hier` the [n_hier * D, n_tokens] concatenation of every jepa.enc.hier_layers level, each through
+// its own enc.hier_norm.{k}.
 ggml_tensor * jepa_build_encoder_video(jepa_context * ctx, ggml_tensor * inp,
                                        ggml_tensor * cos_t, ggml_tensor * sin_t, bool image_path,
-                                       ggml_tensor * mask);
+                                       ggml_tensor * mask, bool hier = false);
 
 // Host side of jepa.enc.attn_mode == "block_causal" (levjepa): the additive [N, N] F16 attention
 // mask for `n_prefix` prefix rows followed by gt*gh*gw patch tokens in T-major order, 0 where the

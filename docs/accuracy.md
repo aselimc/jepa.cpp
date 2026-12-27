@@ -328,7 +328,7 @@ against a vertical line at the PyTorch baseline, for Imagenette images, UCF-101 
 validation split](assets/results-accuracy.svg)
 
 *All three benchmarks on one scale: the line is PyTorch's own top-1 and each dot is a jepa.cpp file
-against it, labelled with its absolute top-1. `scripts/gen_results_figure.py --split` redraws it.*
+against it, labelled with its absolute top-1. `scripts/docs/gen_results_figure.py --split` redraws it.*
 
 ## SSv2 head agreement on out-of-distribution clips
 
@@ -381,27 +381,27 @@ build-cuda/test-parity models/gguf/<model>.gguf tests/fixtures/ref/<ref> --gpu 0
 build/test-predictor --vjepa2 models/gguf/<model>.gguf --ref tests/fixtures/ref/<ref> --threads 32
 
 # the dataset benchmarks (datasets first: scripts/download_datasets.sh, ~400 MB into data/)
-.venv/bin/python scripts/bench_accuracy_image.py all --out-json tests/results/accuracy-image.json
-.venv/bin/python scripts/bench_accuracy_video.py all --out-json tests/results/accuracy-video.json \
+.venv/bin/python scripts/bench/bench_accuracy_image.py all --out-json tests/results/accuracy-image.json
+.venv/bin/python scripts/bench/bench_accuracy_video.py all --out-json tests/results/accuracy-video.json \
     --out-md docs/accuracy-video.md
-scripts/render_accuracy_md.py --write docs/accuracy-image.md
+scripts/docs/render_accuracy_md.py --write docs/accuracy-image.md
 
 # SSv2 validation accuracy (needs the licence-gated dataset in data/ssv2 and a CUDA torch venv;
 # the ~114 GB frame cache is deleted once the sweep is done)
-S="tmp/venv-cuda/bin/python scripts/bench_accuracy_ssv2.py"
-.venv/bin/python scripts/bench_accuracy_ssv2.py frames --jobs 48
-.venv/bin/python scripts/bench_accuracy_ssv2.py lists
+S="tmp/venv-cuda/bin/python scripts/bench/bench_accuracy_ssv2.py"
+.venv/bin/python scripts/bench/bench_accuracy_ssv2.py frames --jobs 48
+.venv/bin/python scripts/bench/bench_accuracy_ssv2.py lists
 $S torch --device cuda:1 --batch 4 --threads 8           # the fp32 reference, 24 777 clips
 $S cpp   --dtype f16  --device cuda:1                    # then q8_0, q4_k, f32
 $S cpp   --dtype f16  --device cpu --scope sub10         # then f32, 2 478 clips at 32 threads
-OMP_NUM_THREADS=32 .venv/bin/python scripts/bench_accuracy_ssv2.py \
+OMP_NUM_THREADS=32 .venv/bin/python scripts/bench/bench_accuracy_ssv2.py \
     torch --device cpu --scope sub100 --batch 1          # the CPU-against-CPU f32 anchor
 $S report --out-json tests/results/accuracy-ssv2.json
-.venv/bin/python scripts/bench_accuracy_video.py report \
+.venv/bin/python scripts/bench/bench_accuracy_video.py report \
     --out-json tests/results/accuracy-video.json --out-md docs/accuracy-video.md
 
 # weight-only quantization accuracy, no C++ graph involved
-.venv/bin/python scripts/gguf_dequant_selftest.py --gguf models/gguf/<model>-q8_0.gguf \
+.venv/bin/python scripts/parity/gguf_dequant_selftest.py --gguf models/gguf/<model>-q8_0.gguf \
     --ref tests/fixtures/ref/<model> --threads 32
 ```
 

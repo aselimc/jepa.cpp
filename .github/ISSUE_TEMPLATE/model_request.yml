@@ -1,0 +1,15 @@
+name: Model or paper request
+description: A JEPA checkpoint jepa.cpp should run
+labels: [enhancement]
+body:
+  - type: input
+    attributes: { label: Paper }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Weights, description: "Link to a public checkpoint" }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Licence of the weights, description: "As stated by the publisher" }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Use case and architecture notes }
