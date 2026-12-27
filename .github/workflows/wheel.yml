@@ -1,0 +1,39 @@
+# Builds one cpp_jepa wheel, called by wheels.yml. cibuildwheel's whole configuration lives in python/pyproject.toml
+# ([tool.cibuildwheel]).
+name: wheel
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
+      ref:
+        description: what to check out; empty = the commit that started the run
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build
+    runs-on: ${{ inputs.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          # The wheel compiles ggml from the submodule, and python/CMakeLists.txt builds against
+          # the checkout around python/, so a shallow copy of python/ alone is not enough.
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: pypa/cibuildwheel@v2.21
+        with:
+          package-dir: python
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ inputs.os }}
+          path: wheelhouse/*.whl

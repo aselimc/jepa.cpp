@@ -12,7 +12,8 @@ and a prebuilt archive for Linux x86-64.
 | `SHA256SUMS` | the checksum of the archive itself |
 
 The Python wheels for Linux x86-64 and macOS arm64 go to [PyPI](https://pypi.org/project/cpp_jepa/)
-from the same tag, through Trusted Publishing.
+from the same tag, through Trusted Publishing. Each platform is uploaded as soon as its wheel is built. If one does not get
+through, run the `wheels` workflow by hand from `main` with the tag as its input; what is on PyPI already is skipped.
 
 The binaries are CPU only and built for **x86-64-v3** — SSE4.2, AVX, AVX2, FMA, F16C, BMI2, i.e. any
 Haswell-or-newer CPU — against **glibc 2.35** (Ubuntu 22.04), with `libstdc++` and `libgcc` linked

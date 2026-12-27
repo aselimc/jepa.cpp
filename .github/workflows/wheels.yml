@@ -1,14 +1,21 @@
 # Builds the cpp_jepa wheels. Deliberately separate from ci.yml / release.yml: those own the C++
-# build and the tagged binaries, this one only drives cibuildwheel over python/, whose whole
-# configuration lives in python/pyproject.toml ([tool.cibuildwheel]).
+# build and the tagged binaries, this one only builds python/ (wheel.yml) and uploads the result.
 #
 # A tag also publishes them to PyPI through Trusted Publishing, so no token is stored. The publisher
 # registered on PyPI names this file and the `pypi` environment; renaming either breaks the upload.
-# A manual run only builds. If an upload fails, re-running that job publishes the same wheels.
+# Each platform publishes on its own, so one that waits for a runner does not hold back the other.
+#
+# A manual run only builds, unless it is given a tag: then it publishes that tag's wheels, for a release whose
+# own run did not get through. Files that are on PyPI already are skipped.
 name: wheels
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to publish, e.g. v0.6.0. Empty = only build this branch.
+        type: string
+        default: ""
   push:
     tags: ["v*"]
 
@@ -16,42 +23,49 @@ permissions:
   contents: read
 
 jobs:
-  wheels:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-15]   # manylinux x86-64 and macOS arm64
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # The wheel compiles ggml from the submodule, and python/CMakeLists.txt builds against
-          # the checkout around python/, so a shallow copy of python/ alone is not enough.
-          submodules: recursive
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: pypa/cibuildwheel@v2.21
-        with:
-          package-dir: python
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wheels-${{ matrix.os }}
-          path: wheelhouse/*.whl
+  linux:       # manylinux x86-64
+    uses: ./.github/workflows/wheel.yml
+    with:
+      os: ubuntu-latest
+      ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
 
-  publish:
-    name: publish to PyPI
-    needs: wheels
-    if: startsWith(github.ref, 'refs/tags/v')
+  macos:       # arm64
+    uses: ./.github/workflows/wheel.yml
+    with:
+      os: macos-15
+      ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+
+  publish-linux:
+    name: publish linux to PyPI
+    needs: linux
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
       id-token: write
-    steps:
+    env:
+      WHEEL: wheels-ubuntu-latest
+    steps: &publish
       - uses: actions/download-artifact@v4
         with:
-          pattern: wheels-*
+          name: ${{ env.WHEEL }}
           path: dist
-          merge-multiple: true
+      - name: the wheel is of the tagged version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: ls dist && test -n "$(find dist -name "cpp_jepa-${TAG#v}-*.whl")"
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: ${{ github.event_name == 'workflow_dispatch' }}
+
+  publish-macos:
+    name: publish macos to PyPI
+    needs: macos
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    env:
+      WHEEL: wheels-macos-15
+    steps: *publish
