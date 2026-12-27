@@ -14,6 +14,10 @@ across releases.
   returns proposed actions, `jepa_msgs` holds the interfaces ([docs/ros2.md](docs/ros2.md)). `jepa_demo` solves simulated tasks with the planner (a robot arm
   and a walking robot in MuJoCo), with scripts that repeat the measurement and record videos.
 
+### Changed
+
+- The Linux and macOS wheels are published independently, and the `wheels` workflow can publish an existing tag by hand.
+
 ## [0.6.0] — 2026-12-27
 
 The larger V-JEPA 2.1 models, LeVLJEPA and VISReg, an installable CMake package, and a reorganized repository. The C API
