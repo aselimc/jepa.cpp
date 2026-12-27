@@ -171,6 +171,33 @@ jobs:
           cmake --build build-fuzz -j "$(nproc)" --target fuzz-gguf-load
           build-fuzz/fuzz-gguf-load --help
 
+  # The ROS 2 packages against the enclosing repository. The cases of test_nodes.py that need weights skip.
+  ros2:
+    name: ros 2 jazzy
+    runs-on: ubuntu-24.04
+    container: ros:jazzy
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: dependencies
+        run: |
+          apt-get update
+          rosdep update
+          rosdep install --from-paths ros2 --ignore-src -y
+
+      - name: build
+        run: |
+          . /opt/ros/jazzy/setup.sh
+          colcon build --base-paths ros2 --event-handlers console_direct+
+
+      - name: test
+        run: |
+          . /opt/ros/jazzy/setup.sh
+          colcon test --base-paths ros2 --event-handlers console_direct+ --return-code-on-test-failure
+          colcon test-result --verbose
+
   # The Python package, built the way a user builds it. tests/test_api_coverage.py needs the library
   # but no weights, and fails when include/jepa.h gains an entry point _api.py does not bind. Tests
   # that need models or golden dumps skip here.

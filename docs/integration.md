@@ -9,6 +9,7 @@ How to use jepa.cpp from another project. The interface is one C header; the
 | a CMake project that vendors them | [`FetchContent` or a submodule](#fetchcontent-or-a-submodule) |
 | Python | `pip install cpp_jepa` ([bindings](getting-started.md#python-bindings)) |
 | another language | bind [`include/jepa.h`](api.md) against [the shared library](#a-shared-library-for-ffi) |
+| a ROS 2 workspace | [the `jepa_ros` nodes](ros2.md) |
 | several clients, or no wish to link anything | [`jepa-server`](serving.md) over HTTP |
 
 ## find_package

@@ -1,0 +1,35 @@
+# One call of the H-JEPA planner: a PROPOSED action sequence from an observation to a goal.
+#
+# This is not a robot command. The values are actions of the simulated or recorded environment the
+# checkpoint was trained in, in that environment's own dimensions, order and rate, and they mean
+# nothing for any other system. They are not limited to the environment's valid range. Mapping them
+# to a robot, limiting them and checking them is up to the caller.
+
+sensor_msgs/Image observation
+sensor_msgs/Image goal
+# Raw (not normalised) proprioception, for models that read it. Empty: the training mean.
+float32[] proprio
+float32[] goal_proprio
+# Planning horizon per level, level 1 first, in the level's own steps. Empty: the defaults of jepa-plan.
+int32[] horizons
+---
+bool success
+string message                 # why it failed, or what was assumed
+string model                   # general.name of the GGUF
+
+# What the planner returns: `steps` rows of `action_dim` values. They are z-scored with the training
+# statistics, and one row stacks `frameskip` consecutive environment actions.
+uint32 steps
+uint32 action_dim
+float32[] normalized_actions
+
+# The same plan with the z-score undone: `environment_steps` rows of `environment_action_dim` values
+# in the units of the training environment. Empty (and 0 rows) if the file carries no statistics.
+uint32 environment_steps
+uint32 environment_action_dim
+float32[] environment_actions
+
+# Final planner cost per level, level 1 first; NaN for a level that was skipped (horizon 1). It is a
+# latent distance to the target that level was given, which below the top is a state the level above
+# predicted. It is not a success probability.
+float32[] costs

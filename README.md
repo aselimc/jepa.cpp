@@ -101,6 +101,8 @@ build/jepa-quantize in-f16.gguf out-q8_0.gguf q8_0
 **In your own project:** one C header, [`include/jepa.h`](include/jepa.h), and `find_package(jepa)` after `cmake --install`. See the
 [integration guide](https://aselimc.github.io/jepa.cpp/integration/).
 
+**On a robot:** optional [ROS 2 packages](ros2/README.md) publish image features and answer planning requests with proposed actions.
+
 ## Models
 
 Ready to download from [**huggingface.co/jepacpp**](https://huggingface.co/jepacpp). Start with **f16**; **q8_0** is about half

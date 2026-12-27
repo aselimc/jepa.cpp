@@ -1,0 +1,16 @@
+# Parameters of both nodes, at their defaults. They are read once, at start-up.
+# The model paths come from the launch arguments, or from a `model:` line here.
+/**/jepa_embed:
+  ros__parameters:
+    threads: 0        # CPU threads per encode; 0 = all of them, which starves the other nodes of a small robot
+    device: -1        # -1 = CPU, N = the N-th GPU (needs a build with -DJEPA_CUDA=ON)
+    pooling: ""       # mean | cls | lewm; "" = cls if the model has a CLS token, else mean
+    max_rate: 10.0    # images accepted per second at most; 0.0 = no limit
+    frames: 1         # video models only: encode the last N accepted images as one clip
+
+/**/jepa_planner:
+  ros__parameters:
+    threads: 0
+    device: -1
+    samples: 100      # candidate plans per level
+    iterations: 90    # gradient iterations per level at most
