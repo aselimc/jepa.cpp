@@ -52,7 +52,7 @@ unpacked directory checks the contents as well as the download.
 The version is [semantic](https://semver.org/spec/v2.0.0.html) and lives in exactly one place, the
 `project(... VERSION ...)` line of `CMakeLists.txt`. The build compiles it into the library, so
 `jepa_version()` and `jepa-info --version` report it and a tag cannot disagree with the binaries it
-publishes — `scripts/package_release.sh` refuses to package a tree where it does.
+publishes — `scripts/release/package_release.sh` refuses to package a tree where it does.
 
 While the major version is **0**:
 

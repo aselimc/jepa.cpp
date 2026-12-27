@@ -50,7 +50,9 @@ rollouts.**
 | V-JEPA 2-AC ViT-g | [Meta FAIR](https://github.com/facebookresearch/vjepa2) | 1.32 B | action-conditioned world model + CEM planner | 2.5 / 1.3 GB | [↓](https://huggingface.co/jepacpp/vjepa2-ac-vitg-GGUF) | MIT |
 
 A new checkpoint of a known family needs no C++ change: the converter writes the metadata, the
-loader builds the graph from it.
+loader builds the graph from it. The converter also reads V-JEPA 2.1 ViT-L / g / G, V-JEPA 2 ViT-H and
+ViT-g @384, LeVJEPA 1.5, LeVLJEPA, VISReg, LeJEPA ViT-B and the other LeWorldModel environments, which are not published as
+GGUF; [Models and papers](https://aselimc.github.io/jepa.cpp/papers/) has the parity result and licence of each.
 
 ## Quickstart
 
@@ -83,7 +85,8 @@ build/jepa-server -m models/gguf/lejepa-vits16-pretrain-in1k-f16.gguf --workers 
 ```
 
 - **GPU:** `cmake -S . -B build-cuda -DJEPA_CUDA=ON`, then `--gpu` on any tool.
-- **C:** one header, [`include/jepa.h`](include/jepa.h) — load, encode, pool or predict.
+- **C:** one header, [`include/jepa.h`](include/jepa.h) — load, encode, pool or predict. `cmake --install`
+  gives you `find_package(jepa)` ([integration guide](https://aselimc.github.io/jepa.cpp/integration/)).
 - **Python:** `pip install cpp_jepa` wraps that header behind numpy; a source build is bit-identical to the CLI on a CPU
   ([python/README.md](python/README.md)).
 - **Smaller files:** `build/jepa-quantize in-f16.gguf out-q8_0.gguf q8_0`.
@@ -94,9 +97,16 @@ build/jepa-server -m models/gguf/lejepa-vits16-pretrain-in1k-f16.gguf --workers 
 |---|---|
 | [Getting started](https://aselimc.github.io/jepa.cpp/getting-started/) | build, download or convert, one worked example per tool, licences |
 | [Performance](https://aselimc.github.io/jepa.cpp/performance/) · [Accuracy](https://aselimc.github.io/jepa.cpp/accuracy/) | every measured number: CPU, GPU, batching, quantization, real-task accuracy |
+| [Integration](https://aselimc.github.io/jepa.cpp/integration/) · [Models and papers](https://aselimc.github.io/jepa.cpp/papers/) | using the library from another project; supported models, candidates, further reading |
 | [Architecture](https://aselimc.github.io/jepa.cpp/architecture/) | the shared ViT graph, 3-D RoPE, preprocessing, the family matrix, GPU notes |
 | [C API](https://aselimc.github.io/jepa.cpp/api/) · [Serving](https://aselimc.github.io/jepa.cpp/serving/) · [GGUF schema](https://aselimc.github.io/jepa.cpp/gguf-schema/) | the header, the HTTP server, what a file carries |
 | [Parity](https://aselimc.github.io/jepa.cpp/parity/) | how correctness is tested: golden dumps, per-token thresholds, 19 ctest suites |
+
+## Contributing and citing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) covers building, testing and adding a model; [SECURITY.md](SECURITY.md) how to
+report a vulnerability. To cite jepa.cpp use [CITATION.cff](CITATION.cff) (GitHub's "Cite this repository"), together with
+the paper of the model you ran.
 
 ## Credits and licence
 

@@ -8,6 +8,36 @@ across releases.
 
 ## [Unreleased]
 
+### Added
+
+- **V-JEPA 2.1 ViT-L, ViT-g and ViT-G.** `jepa_encode_hier` returns the four encoder levels the ViT-g/G predictor
+  reads, with `jepa_model_n_hier` and `jepa_model_pred_input_dim` to size it; in Python,
+  `Model.encode(..., hierarchical=True)`, `n_hier` and `pred_input_dim`. All three match Meta's code on the released weights in f32;
+  `scripts/parity/synthetic_parity.py` repeats the check, and runs in CI on random weights.
+- **LeVLJEPA** ([arXiv 2607.00784](https://arxiv.org/abs/2607.00784), vision encoder) and **VISReg**
+  ([arXiv 2606.02572](https://arxiv.org/abs/2606.02572)) in the `hfvit` converter. LeVJEPA 1.5 runs unchanged.
+- `cmake --install` with a `find_package(jepa)` package, the `jepa::jepa` target, `CMakePresets.json`, and
+  [docs/integration.md](docs/integration.md).
+- [docs/papers.md](docs/papers.md): supported papers, how far each checkpoint was checked, candidates and further reading.
+- `scripts/download_models.sh --convert` names for V-JEPA 2.1 ViT-L/g/G, V-JEPA 2 ViT-H and ViT-g @384, LeJEPA ViT-B,
+  LeVJEPA 1.5, LeVLJEPA, VISReg and LeWorldModel Cube, Two Rooms and Reacher.
+- `.env` support for `HF_TOKEN` in the download and publishing scripts (`.env.example`).
+- `CONTRIBUTING.md`, `SECURITY.md`, `CITATION.cff`, issue and pull request templates.
+
+### Changed
+
+- **Scripts moved** into `scripts/bench/`, `scripts/parity/`, `scripts/docs/` and `scripts/release/`. `scripts/convert.py`,
+  `scripts/jepa_convert/` and `scripts/download_*.sh` stay where they were.
+- `JEPA_BUILD_TOOLS`, `JEPA_BUILD_TESTS` and `JEPA_INSTALL` default to `OFF` when jepa.cpp is a subproject.
+- The loader checks the V-JEPA 2.1 hierarchy metadata and the predictor's input projection.
+
+### Fixed
+
+- The V-JEPA 2.1 converter read the wrong encoder and wrote the wrong `jepa.pred.out_dim` for ViT-g/G. Files of
+  ViT-B are unaffected.
+- The LeVJEPA converter recorded the VideoMix URL for every checkpoint of the family.
+- `scripts/download_models.sh` rejects unknown names, and no longer saves an HTTP error page as a model file.
+
 ## [0.5.0] — 2026-11-01
 
 ### Added

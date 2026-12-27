@@ -9,7 +9,7 @@
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
-      <dc:title>scripts/gen_hero_figure.py</dc:title>
+      <dc:title>scripts/docs/gen_hero_figure.py</dc:title>
      </cc:Agent>
     </dc:creator>
    </cc:Work>

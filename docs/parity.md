@@ -51,7 +51,7 @@ compared tensor is `emb_seq`; q8_0 `cos min` rows reflect the low-variance-token
 analysed in `docs/quantization.md` — pooled/CLS/emb stay ≥ 0.9997 for every q8_0 file.
 
 **PyTorch t=32** is the manifest's `timing_s.forward_s` summarised exactly as `docs/benchmarks.md`
-does it (`scripts/gen_benchmarks_md.py`): the mean over the samples with that frame count, except
+does it (`scripts/docs/gen_benchmarks_md.py`): the mean over the samples with that frame count, except
 where the manifest's first sample of the group is cold (≥ 1.2× the median of the rest), in which case
 it is the **median of the samples after the first** — the steady-state figure. LeJEPA's first forward
 is 72.2 ms against a steady 15.4 (median of the other seven; the all-sample mean would read 22.6) and
@@ -235,7 +235,7 @@ worst token of 0.957 — while the CLS feature holds at 0.9995 or better. Both s
 (`test-parity` prints the note), and the recommendation is the project's usual one: q8_0 is the lowest
 parity-grade quantisation.
 
-Isolating the weights from the graph, `scripts/gguf_dequant_selftest.py` runs the same numpy forward on
+Isolating the weights from the graph, `scripts/parity/gguf_dequant_selftest.py` runs the same numpy forward on
 the dequantized GGUF at f32 activations (archery_f16, worst token / CLS): q8_0 0.999961 / 0.999999,
 q4_0 0.991279 / 0.999795, q4_k 0.994180 / 0.999862. The gap to the C++ q8_0 row (0.999428) is the F16
 activation rounding inside ggml's quantized `mul_mat`, exactly as for the other video families.
@@ -285,7 +285,7 @@ The fixture is Meta's own: `tests/fixtures/ref/vjepa2-ac-vitg` is produced by ru
 `vjepa2_ac_vit_giant` hub entry (encoder + `VisionTransformerPredictorAC`), its
 `notebooks/utils/{mpc_utils,world_model_wrapper}.py` world-model loop and its
 `notebooks/franka_example_traj.npz` demo trajectory, all in float32 on the CPU
-(`scripts/dump_reference.py --model vjepa2-ac-vitg`). Five samples: the encoder latents of the first
+(`scripts/parity/dump_reference.py --model vjepa2-ac-vitg`). Five samples: the encoder latents of the first
 and last trajectory frames, a one-step prediction, a two-frame prediction, and a 4-candidate × 2-step
 rollout with its L1 planning energies.
 
@@ -397,7 +397,7 @@ Two honest non-passes, both of a bar fitted on ViT-L, neither a conversion or gr
 
    ```bash
    # the six clips are the ones scripts/download_fixtures.sh puts in tests/fixtures/media
-   .venv/bin/python scripts/dump_reference.py --model vjepa2-vitg-fpc64-256 \
+   .venv/bin/python scripts/parity/dump_reference.py --model vjepa2-vitg-fpc64-256 \
        --n-clips 6 --frames 16 --out tmp/vitg-calib
    build/test-parity models/gguf/vjepa2-vitg-fpc64-256-f32.gguf tmp/vitg-calib/vjepa2-vitg-fpc64-256 \
        --threads 16 --samples archery_f16,bowling_f16,flying_kite_f16,high_jump_f16,high_jump2_f16,marching_f16
@@ -504,7 +504,7 @@ digit in every one of the 20 rows, which is what one expects of load-independent
 
 ### H-JEPA hierarchies (`jepa.family = "hjepa"`) — one seed of every released configuration
 
-The reference is the authors' own code: `scripts/hjepa_reference.py` rebuilds each model from the classes of
+The reference is the authors' own code: `scripts/parity/hjepa_reference.py` rebuilds each model from the classes of
 [kevinghst/H-JEPA](https://github.com/kevinghst/H-JEPA), loads the checkpoint's tensors with `strict=True` and dumps
 what `JEPA.encode`, `JEPA.predict` and `JEPA.rollout` return on a short sequence (enough level-1 steps for three states
 at the top level; frames are the fixture images, actions and proprio are N(0, 1) draws). `test-predictor --hjepa` then
@@ -513,7 +513,7 @@ actions (`_action_encode`, including the short trailing chunk), action embedding
 rollouts at history 1 and 3; and the *chain* — frames to top-level states with no reference tensor fed back in. It also
 checks that a prefix run reproduces the rows of the full run (causality) and that rollout step 0 is `predict(T = 1)`.
 
-`tests/results/hjepa-parity.json` holds every number below, written by `scripts/hjepa_batch.py run`. The dtype cells
+`tests/results/hjepa-parity.json` holds every number below, written by `scripts/parity/hjepa_batch.py run`. The dtype cells
 are **worst row cosine / largest relative max-abs error** over the model comparisons against the dump; f32 is cosine
 1.000000 throughout, so only its error is shown. `checks` is model + planner comparisons at f32, and `∇ rel max` the
 largest relative error of the planner's gradient against PyTorch autograd (next section).
@@ -571,7 +571,7 @@ and `ant_hjepa_l3` and `droid_hjepa_l2` also at f16 and q8_0.
 ### The H-JEPA planner against the authors' solver
 
 The reference for `jepa_hjepa_plan` and its parts is the authors' `LevelCostModel`, `GradientSolver` and
-`HierarchicalSolver`, run by `scripts/hjepa_reference.py` on the states of the dump above with every `torch.randn` draw
+`HierarchicalSolver`, run by `scripts/parity/hjepa_reference.py` on the states of the dump above with every `torch.randn` draw
 recorded. `test-predictor --hjepa` then checks, per model:
 
 - **cost and gradient** of fixed candidates (`jepa_hjepa_plan_cost`) against `get_cost` and PyTorch autograd, for every
@@ -808,7 +808,7 @@ The table above is `GGML_PREC_F32` on every `mul_mat`. That is what four of the 
 GPU context for; `hfvit` and `levjepa` ask for f16 accumulation instead, because they clear the same
 tiers with it and are 1.11× and 1.06× faster
 ([performance.md](performance.md#accumulation-precision-on-a-gpu) has the milliseconds).
-`scripts/gpu_prec_sweep.sh` runs every family at every dtype at **both** settings and writes
+`scripts/bench/gpu_prec_sweep.sh` runs every family at every dtype at **both** settings and writes
 `tests/results/gpu-prec.json`; the bars are the ones above and are untouched.
 
 The two flipped defaults are the two the suite gates: `parity-lejepa-vits16-gpu` and
@@ -841,7 +841,7 @@ V-JEPA 2 ViT-g/16 fails its f16 tier at **both** settings and for the same reaso
 so nothing about it turns on this choice; its quantized tiers pass at both.
 
 ```bash
-scripts/gpu_prec_sweep.sh 1 --timing-repeat 4
+scripts/bench/gpu_prec_sweep.sh 1 --timing-repeat 4
 JEPA_GPU_PREC=f16 build-cuda/test-parity models/gguf/ijepa_vith14_1k-f16.gguf \
     tests/fixtures/ref/ijepa-vith14-1k --gpu 1
 ```

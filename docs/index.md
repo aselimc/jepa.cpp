@@ -19,13 +19,15 @@ latency on one RTX 4500 Ada, jepa.cpp CUDA against PyTorch fp16 and fp32; and ac
 Imagenette, UCF-101 and the full SSv2 validation split, PyTorch against jepa.cpp](assets/hero.svg)
 
 *Every number on it is read from `tests/results/*.json`, measured on a 96-core Threadripper 7995WX
-and one RTX 4500 Ada; `scripts/gen_hero_figure.py` redraws it.*
+and one RTX 4500 Ada; `scripts/docs/gen_hero_figure.py` redraws it.*
 
 ## Where to go
 
 | page | what is on it |
 |---|---|
 | [Getting started](getting-started.md) | build (CPU and CUDA), download the published GGUFs or convert the checkpoints yourself, the per-model licence table, one worked example per tool, running the test suite |
+| [Integration](integration.md) | use the library from another project: `find_package`, `FetchContent`, FFI, and how to cite it |
+| [Models and papers](papers.md) | what is supported and how far each checkpoint was checked, candidate models, the wider JEPA literature |
 | [Architecture](architecture.md) | the shared ViT graph, the family matrix, the 3-D RoPE specification, preprocessing, attention and precision, batching, the GPU backend, the runtime switches, and the parity methodology |
 | [Serving](serving.md) | `jepa-server` over HTTP: the endpoints and their request and response shapes, dynamic batching and what it is and is not allowed to change, the Python client, the Docker images, and the measured throughput and latency by concurrency and batch size |
 | [GGUF format](gguf-schema.md) | the file format, version 1: every metadata key, the canonical tensor names, the token order, the quantization rules |
@@ -33,7 +35,7 @@ and one RTX 4500 Ada; `scripts/gen_hero_figure.py` redraws it.*
 | [Accuracy](accuracy.md) | the fidelity and task scores: f32 exactness, f16/q8_0 and GPU cosines, Imagenette and UCF-101 k-NN, the SSv2 validation top-1, the dtype recommendation per backend |
 | [C API](api.md) | the complete `include/jepa.h` reference, generated from the header |
 | Internals | the [converter](converter.md), the [V-JEPA tensor and RoPE notes](vjepa-notes.md), the [ggml-level notes](ggml-notes.md) behind the video graph, and the [fixtures](fixtures.md) the parity tests replay |
-| Appendix | the raw measurement reports the curated pages draw from — [parity](parity.md), [benchmarks](benchmarks.md), [quantization](quantization.md), [image accuracy](accuracy-image.md), [video accuracy](accuracy-video.md) |
+| Research | the raw measurement reports the curated pages draw from — [parity](parity.md), [benchmarks](benchmarks.md), [quantization](quantization.md), [image accuracy](accuracy-image.md), [video accuracy](accuracy-video.md) |
 
 ## The full results figure
 
@@ -45,7 +47,7 @@ time](assets/results.svg)
 row against its PyTorch baseline, and what each dtype costs in weights and in time. The three panels also
 stand alone, beside the tables they draw — latency and quantization on
 [performance.md](performance.md), accuracy on [accuracy.md](accuracy.md);
-`scripts/gen_results_figure.py --split` redraws all four.*
+`scripts/docs/gen_results_figure.py --split` redraws all four.*
 
 Machine-readable twins of the measured tables live in
 [`tests/results/*.json`](https://github.com/aselimc/jepa.cpp/tree/main/tests/results): `benchmarks.json`,

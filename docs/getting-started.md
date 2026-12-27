@@ -16,10 +16,13 @@ cmake --build build -j
 ```
 
 That produces `build/jepa-{info,embed,classify,worldmodel,quantize,bench}` and the static library
-`libjepa.a`. The relevant CMake options:
+`libjepa.a`. The same build as a preset is `cmake --preset release && cmake --build --preset release` (CMake ≥ 3.21); `portable`, `cuda`,
+`library` and `asan` are the others. The relevant CMake options (tools, tests and install default to `OFF` when jepa.cpp is a
+subproject):
 
 | option | default | effect |
 |---|---|---|
+| `JEPA_INSTALL` | `ON` | install rules and the `find_package(jepa)` config ([Integration](integration.md)) |
 | `JEPA_BUILD_TOOLS` | `ON` | build the command-line tools |
 | `JEPA_BUILD_TESTS` | `ON` | build the test binaries and register the `ctest` suites |
 | `JEPA_NATIVE` | `ON` | `-march=native`; turn off for a portable binary |
@@ -139,7 +142,7 @@ None of the seven is gated and none carries an acceptable-use policy. The `jepac
 these terms one for one; the fixtures dataset is CC BY-NC 4.0, because it stores outputs of the two
 non-commercial models.
 
-`scripts/hf_publish.py` is what maintains those repositories: `cards` regenerates every model card from
+`scripts/release/hf_publish.py` is what maintains those repositories: `cards` regenerates every model card from
 the GGUF metadata and the artifacts behind this site, `upload` pushes a set one repository at a time, and
 `check` compares the hub's sha256 and size for every published file — and every card — against the local
 ones, exiting non-zero on any drift.
@@ -172,6 +175,30 @@ position tables, tokens) as F32; `--ftype f32` stores everything as F32. Quantiz
 | LeVJEPA ViT-L/16 | `levjepa` | `python scripts/convert.py --family levjepa --src models/galilai-group/LeVJEPA-VideoMix-Large --out models/gguf/levjepa-vitl16-f16.gguf --ftype f16` |
 | V-JEPA 2 ViT-g/16 (fpc64) | `vjepa2-vitg` | `python scripts/convert.py --family vjepa2 --src models/facebook/vjepa2-vitg-fpc64-256 --ftype f16` |
 | V-JEPA 2-AC ViT-g | `vjepa2-ac` | `python scripts/convert.py --family vjepa2_ac --src models/vjepa2_ac/vjepa2-ac-vitg.pt --out models/gguf/vjepa2-ac-vitg-f16.gguf --ftype f16` |
+
+### More checkpoints of the same families
+
+These are read by the same converters and are not published as GGUF. `--convert NAME` fetches one; none is part of `all`.
+
+| model | download name | convert |
+|---|---|---|
+| V-JEPA 2.1 ViT-L/16 @384 | `vjepa21-vitl` | `python scripts/convert.py --family vjepa2_1 --src models/vjepa2_1/vjepa2_1_vitl_dist_vitG_384.pt --out models/gguf/vjepa2_1-vitl-384-f16.gguf` |
+| V-JEPA 2.1 ViT-g/16 @384 | `vjepa21-vitg` | `python scripts/convert.py --family vjepa2_1 --src models/vjepa2_1/vjepa2_1_vitg_384.pt --out models/gguf/vjepa2_1-vitg-384-f16.gguf` |
+| V-JEPA 2.1 ViT-G/16 @384 | `vjepa21-vitG` | `python scripts/convert.py --family vjepa2_1 --src models/vjepa2_1/vjepa2_1_vitG_384.pt --out models/gguf/vjepa2_1-vitgiant-384-f16.gguf` |
+| V-JEPA 2 ViT-H/16 @256 | `vjepa2-vith` | `python scripts/convert.py --family vjepa2 --src models/facebook/vjepa2-vith-fpc64-256` |
+| V-JEPA 2 ViT-g/16 @384 | `vjepa2-vitg-384` | `python scripts/convert.py --family vjepa2 --src models/facebook/vjepa2-vitg-fpc64-384` |
+| LeWorldModel Cube / Two Rooms / Reacher | `lewm-cube`, `lewm-tworooms`, `lewm-reacher` | `python scripts/convert.py --family lewm --src models/quentinll/lewm-cube` |
+| LeJEPA ViT-B/16 | `lejepa-vitb` | `python scripts/convert.py --family hfvit --src models/OK-AI/lejepa-vitb16-pretrain-in1k` |
+| LeVJEPA 1.5 ViT-L/16 | `levjepa-1.5` | `python scripts/convert.py --family levjepa --src models/galilai-group/LeVJEPA-1.5-Large` |
+| LeVLJEPA ViT-B/16, vision encoder | `levljepa` | `python scripts/convert.py --family hfvit --src models/lukaskuhn/LeVLJEPA-ViT-B-DataComp-200k` |
+| VISReg ViT-B/16, ViT-L/14 | `visreg` | `python scripts/convert.py --family hfvit --src models/altoslabs/visreg/visreg-vit-l-inet1k.safetensors` |
+
+LeVJEPA 1.5, LeVLJEPA and VISReg are licensed for non-commercial use only.
+How far each has been checked is stated on [Models and papers](papers.md#how-far-each-checkpoint-has-been-checked).
+
+A gated or private repository needs a token: copy `.env.example` to `.env` and set `HF_TOKEN`.
+The ViT-g and ViT-G files of V-JEPA 2.1 are 17 and 30 GB; if PyTorch reports `unable to mmap`, the machine's overcommit limit is
+lower than the file (`sudo sysctl vm.overcommit_memory=1` lifts it).
 
 ### Planning with V-JEPA 2-AC
 
@@ -207,7 +234,7 @@ plan (2 steps, 7-d actions):
 The three zeros are the rotation dimensions, which this planner does not sample — that is the
 reference's action space, not a limitation of the port. A demo you can run without a robot is in the
 V-JEPA 2 repository: `notebooks/franka_example_traj.npz` holds a real Franka trajectory, and
-`scripts/dump_reference.py --model vjepa2-ac-vitg` writes its first and last frames into the parity
+`scripts/parity/dump_reference.py --model vjepa2-ac-vitg` writes its first and last frames into the parity
 fixtures. `--noise-npy` replays recorded random draws so a run can be compared against a PyTorch one
 byte for byte.
 
@@ -243,7 +270,7 @@ build/jepa-embed -m models/gguf/lejepa-vits16-pretrain-in1k-f16.gguf \
 build/jepa-embed -m models/gguf/vjepa2_1-vitb-384-f16.gguf \
     --video tests/fixtures/media/archery.mp4 --frames 16 --pool mean -t 32
 
-# the same clip from a THWC uint8 .npy that scripts/video_frames.py wrote (identical output)
+# the same clip from a THWC uint8 .npy that scripts/bench/video_frames.py wrote (identical output)
 build/jepa-embed -m models/gguf/vjepa2_1-vitb-384-f16.gguf \
     --frames-npy tests/fixtures/ref/vjepa2_1-vitb-384/archery_f16.frames_u8.npy --pool mean -t 32
 
@@ -274,7 +301,7 @@ There are two routes into a video model, and they produce the same tensor:
   `idx = round(linspace(0, T_total - 1, n))`. `--frames` defaults to the model's own
   `jepa.enc.n_frames`. Any container ffmpeg can read works (mp4, webm, mkv, avi, mov …).
 * **`--frames-npy clip.npy`** (also `--frames-list list.txt`) reads a THWC uint8 array that
-  `scripts/video_frames.py` wrote — the scripted route the accuracy harnesses use, because they want
+  `scripts/bench/video_frames.py` wrote — the scripted route the accuracy harnesses use, because they want
   one decode shared by both backends and a cached, indexed frame set.
 
 `ffmpeg` is a **run-time** dependency of `jepa-embed` and `jepa-classify` only: nothing links against
@@ -488,7 +515,7 @@ entry point nobody has bound; the tests that need weights skip there.
 The CUDA build is not in CI, because GitHub-hosted runners have no NVIDIA device: `-DJEPA_CUDA=ON`
 and the `backend` suite on a GPU stay a developer-machine check. `docs/benchmarks.md` has no CI gate
 either — it is rebuilt from a sweep directory measured on a known-idle box, and
-`scripts/gen_benchmarks_md.py --check` is the local gate for it.
+`scripts/docs/gen_benchmarks_md.py --check` is the local gate for it.
 
 ## Documentation
 
@@ -498,6 +525,6 @@ mkdocs serve          # live preview at http://127.0.0.1:8000
 ```
 
 The site deploys to GitHub Pages on every push to `main` (`.github/workflows/docs.yml`). `docs/api.md`
-is generated from `include/jepa.h` by `scripts/gen_api_md.py`; `docs/benchmarks.md` and the generated
+is generated from `include/jepa.h` by `scripts/docs/gen_api_md.py`; `docs/benchmarks.md` and the generated
 blocks of `docs/accuracy-image.md` / `docs/accuracy-video.md` come from their measurement scripts and
 are not edited by hand.

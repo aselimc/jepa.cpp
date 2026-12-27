@@ -11,7 +11,7 @@ Frozen-feature evaluation, 2026-09-01. **Inference only** — nothing is trained
 - **Feature** mean over encoder tokens (pooled_mean), L2-normalized — except levjepa-vitl16, which is read through its CLS token (pooler_output), also L2-normalized.
 - **k-NN** k = 20, cosine similarity, DINO-style weighted vote (`exp(sim / 0.07)`). **Centroid** = nearest L2-normalized class mean of the gallery (no hyper-parameters).
 - **Agreement** = fraction of query clips where the jepa.cpp prediction equals the PyTorch one (k-NN and centroid separately); **feat cos** = mean per-clip cosine between the two backends' feature vectors.
-- 32 threads everywhere (AMD Ryzen Threadripper PRO 7995WX, 96 cores / 192 threads, AVX-512), gcc 13.3.0, ggml @ 36da5713, torch 2.13.0+cpu / transformers 5.16.1. Protocol implemented in `scripts/knn_eval.py`.
+- 32 threads everywhere (AMD Ryzen Threadripper PRO 7995WX, 96 cores / 192 threads, AVX-512), gcc 13.3.0, ggml @ 36da5713, torch 2.13.0+cpu / transformers 5.16.1. Protocol implemented in `scripts/bench/knn_eval.py`.
 - Chance is 10 % (10 classes); the largest query class holds 13.3 % of the clips.
 
 ## V-JEPA 2 ViT-L/16 (fpc64-256) — `vjepa2-vitl-fpc64-256`
@@ -204,11 +204,11 @@ cmake --build build -j 32 --target jepa-embed jepa-classify jepa-info
 PY=.venv/bin/python                     # torch 2.13 CPU, transformers 5.16, av, numpy
 export HF_HOME=$PWD/tmp/hf-home TORCH_HOME=$PWD/tmp OMP_NUM_THREADS=32
 
-$PY scripts/video_frames.py --data data/ucf101-subset/UCF101_subset \
+$PY scripts/bench/video_frames.py --data data/ucf101-subset/UCF101_subset \
       --out tmp/frames --frames 16 --jobs 32
-$PY scripts/bench_accuracy_video.py lists --index tmp/frames/index.json
+$PY scripts/bench/bench_accuracy_video.py lists --index tmp/frames/index.json
 
-B="$PY scripts/bench_accuracy_video.py"
+B="$PY scripts/bench/bench_accuracy_video.py"
 
 # The timed sweep, on an idle box, PyTorch and jepa.cpp stages alternated so that any
 # residual contention lands on both backends.
@@ -240,14 +240,14 @@ The SSv2 validation tables come from a second harness and a second dataset, and 
 ```bash
 # data/ssv2 is licence-gated — scripts/download_datasets.sh says where to get it.
 # The frame cache is a hundred gigabytes and change; delete it when the sweep is done.
-S="tmp/venv-cuda/bin/python scripts/bench_accuracy_ssv2.py"   # torch + CUDA venv
+S="tmp/venv-cuda/bin/python scripts/bench/bench_accuracy_ssv2.py"   # torch + CUDA venv
 
-$PY scripts/bench_accuracy_ssv2.py frames --jobs 48       # decode the 24 777 val clips
-$PY scripts/bench_accuracy_ssv2.py lists                  # clip order + the subsets
+$PY scripts/bench/bench_accuracy_ssv2.py frames --jobs 48       # decode the 24 777 val clips
+$PY scripts/bench/bench_accuracy_ssv2.py lists                  # clip order + the subsets
 $S torch --device cuda:1 --batch 4 --threads 8            # the fp32 reference
 $S cpp   --dtype f16  --device cuda:1                     # then q8_0, q4_k, f32
 $S cpp   --dtype f16  --device cpu --scope sub10 --threads 32     # then f32
-OMP_NUM_THREADS=32 $PY scripts/bench_accuracy_ssv2.py \
+OMP_NUM_THREADS=32 $PY scripts/bench/bench_accuracy_ssv2.py \
       torch --device cpu --scope sub100 --batch 1 --threads 32    # the f32 anchor
 $S report --out-json tests/results/accuracy-ssv2.json
 $B report --out-json tests/results/accuracy-video.json \
