@@ -1,12 +1,12 @@
 # jepa_demo
 
-A simulated robot solves tasks that are given to it as a picture. At every tenth step the simulation sends a camera image and the
+A simulated robot reaches goals that are shown to it in a picture. At every tenth step the simulation sends a camera image and the
 goal image to `jepa_planner/plan`, executes the first ten actions of the answer, and asks again. There is no other controller.
 
 | `task` | robot | what the model gets | model ([GGUF](https://huggingface.co/jepacpp/h-jepa-GGUF)) |
 |---|---|---|---|
 | `cube` | UR5e arm with a gripper picks up a cube | one 224x224 camera image | `cube_hjepa_l3-seed42-f16.gguf` |
-| `ant` | four-legged robot walks through a maze | one 64x64 camera image and its joint state | `ant_hjepa_l3-seed42-f16.gguf` |
+| `ant` | four-legged robot walks through a maze | one 64x64 camera image and its joint state, now and at the goal, but not its position | `ant_hjepa_l3-seed42-f16.gguf` |
 
 The environments are [OGBench](https://github.com/seohongpark/ogbench) in MuJoCo, the ones the
 [H-JEPA](https://github.com/kevinghst/H-JEPA) checkpoints were trained in. They come from pip and are only needed here:
