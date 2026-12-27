@@ -32,8 +32,8 @@ run() {   # task video episodes...
     local task=$1 video=$2; shift 2
     [ $# -gt 0 ] || set -- $(seq 0 49)
     model "$task"
-    ros2 launch jepa_demo task.launch.py task:="$task" model:="$MODEL" threads:="${THREADS:-4}" video:="$video" \
-        episodes:="[$(IFS=,; echo "$*")]" 2>&1 | tee "$OUT/$task.log" | grep --line-buffered -E 'solved|ERROR|rror:'
+    ros2 launch jepa_demo task.launch.py task:="$task" model:="$MODEL" threads:="${THREADS:-4}" ${video:+video:="$video"} \
+        episodes:="[$(IFS=,; echo "$*")]" 2>&1 | tee "$OUT/$task.log" | grep --line-buffered -E 'solved|\[ERROR\]|malformed|no plan'
 }
 
 [ $# -ge 2 ] || usage
