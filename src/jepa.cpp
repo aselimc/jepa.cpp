@@ -845,7 +845,7 @@ void jepa_block_causal_mask_f16(int gt, int gh, int gw, int n_prefix, std::vecto
 
 ggml_tensor * jepa_build_encoder_video(jepa_context * ctx, ggml_tensor * inp,
                                        ggml_tensor * cos_t, ggml_tensor * sin_t, bool image_path,
-                                       ggml_tensor * mask) {
+                                       ggml_tensor * mask, bool hier) {
     const jepa_model * m = ctx->model;
     const jepa_enc_hparams & e = m->hp.enc;
     ggml_context * g = ctx->ctx_g;
@@ -884,8 +884,20 @@ ggml_tensor * jepa_build_encoder_video(jepa_context * ctx, ggml_tensor * inp,
     opts.qk_hook = [cos_t, sin_t](ggml_context * c, ggml_tensor * t, bool /*is_k*/) {
         return jepa_rope3d_apply(c, t, cos_t, sin_t);   // q and k (not v), before the 1/sqrt(d) scale
     };
+    ggml_tensor * levels = nullptr;
     for (int i = 0; i < e.n_layer; i++) {
         x = jepa_build_block(g, x, m->enc_layers[i], opts);
+        if (!hier) continue;
+        for (size_t k = 0; k < e.hier_layers.size(); k++) {
+            if (e.hier_layers[k] != i) continue;
+            ggml_tensor * lvl = jepa_build_layer_norm(g, x, m->hier_norms[k].first, m->hier_norms[k].second, e.ln_eps);
+            levels = levels ? ggml_concat(g, levels, lvl, 0) : lvl;   // hier_layers is ascending (checked at load)
+        }
+    }
+    if (hier) {
+        ggml_set_name(levels, "hier_hidden_states");
+        ggml_set_output(levels);
+        return levels;
     }
     // 2.1: enc.norm is norms_block[-1], which is what VisionTransformer.forward returns.
     x = jepa_build_layer_norm(g, x, m->norm_w, m->norm_b, e.ln_eps);
@@ -912,7 +924,7 @@ static size_t video_graph_bytes(const jepa_model * m, int64_t n_rows, bool block
     return mask >= (double) (SIZE_MAX - act) ? SIZE_MAX : act + (size_t) mask;
 }
 
-static int jepa_encode_video(jepa_context * ctx, const jepa_input * in, jepa_output * out) {
+static int jepa_encode_video(jepa_context * ctx, const jepa_input * in, jepa_output * out, bool hier = false) {
     const jepa_model * m = ctx->model;
     const jepa_enc_hparams & e = m->hp.enc;
     jepa_video_shape vs;
@@ -928,7 +940,7 @@ static int jepa_encode_video(jepa_context * ctx, const jepa_input * in, jepa_out
                  e.block_causal() ? ", block-causal attention" : "");
     }
 
-    const int64_t D = e.embed_dim;
+    const int64_t D = hier ? (int64_t) e.embed_dim * (int64_t) e.hier_layers.size() : e.embed_dim;  // output width
     const int64_t N = vs.n_tokens;          // patch tokens: the RoPE grid and the patchify output
     const int64_t R = vs.n_rows();          // rows that actually go through the blocks (N + CLS)
     // --no-flash is the only honest F32 attention path on a GPU (docs/architecture.md
@@ -942,7 +954,9 @@ static int jepa_encode_video(jepa_context * ctx, const jepa_input * in, jepa_out
     // here, so an over-budget clip is a refusal.
     const double mib = 1024.0 * 1024.0;
     const size_t budget = ctx->max_graph_bytes ? ctx->max_graph_bytes : JEPA_DEFAULT_MAX_GRAPH_BYTES;
-    const size_t need = video_graph_bytes(m, R, e.block_causal());
+    // the hierarchical output keeps its levels and their running concatenation alive to the end
+    const size_t need = video_graph_bytes(m, R, e.block_causal()) +
+                        (hier ? (size_t) (2 * R * D) * sizeof(float) : 0);
     if (need > budget) {
         jepa_log("jepa: one %lld-row clip of '%s' needs about %.1f MiB of graph memory%s, over the "
                  "%.1f MiB limit — raise $JEPA_MAX_GRAPH_MIB or feed a shorter or smaller clip\n",
@@ -1005,7 +1019,7 @@ static int jepa_encode_video(jepa_context * ctx, const jepa_input * in, jepa_out
             ggml_set_name(mask, "attn_mask");
             ggml_set_input(mask);
         }
-        ggml_tensor * y = jepa_build_encoder_video(ctx, inp, cos_t, sin_t, vs.image_path, mask);
+        ggml_tensor * y = jepa_build_encoder_video(ctx, inp, cos_t, sin_t, vs.image_path, mask, hier);
         if (!y) { free(out->data); out->data = nullptr; return -1; }
         ggml_build_forward_expand(ctx->gf, y);
         if (!jepa_graph_alloc(ctx)) { free(out->data); out->data = nullptr; return -1; }
@@ -1180,16 +1194,15 @@ int64_t jepa_token_grid(const jepa_model * model, int n_frames, int height, int 
 // ---------------------------------------------------------------------------------------------
 // jepa_encode: per-family dispatch
 // ---------------------------------------------------------------------------------------------
-int jepa_encode(jepa_context * ctx, const jepa_input * in, jepa_output * out) {
-    if (!ctx || !in || !out || !in->data) return -1;
-    const jepa_model * m = ctx->model;
+// What both encode entry points require of the caller's shape before anything indexes with it.
+static bool encode_input_ok(const jepa_model * m, const jepa_input * in) {
     if (in->n_chans != m->hp.enc.in_chans) {
         jepa_log("jepa: input has %d channels, model expects %d\n", in->n_chans, m->hp.enc.in_chans);
-        return -1;
+        return false;
     }
     if (in->n_batch < 1 || in->n_frames < 1 || in->height < 1 || in->width < 1) {
         jepa_log("jepa: bad input shape [%d, %d, %d, %d, %d]\n", in->n_batch, in->n_chans, in->n_frames, in->height, in->width);
-        return -1;
+        return false;
     }
     // These five numbers are the only description of in->data there is, so a product that does not
     // fit a size_t is a description no buffer can match — refuse it before anything indexes with it.
@@ -1197,8 +1210,15 @@ int jepa_encode(jepa_context * ctx, const jepa_input * in, jepa_output * out) {
     if (n_elems * sizeof(float) >= (double) SIZE_MAX) {
         jepa_log("jepa: input shape [%d, %d, %d, %d, %d] describes %.3g floats, which cannot be a buffer\n",
                  in->n_batch, in->n_chans, in->n_frames, in->height, in->width, n_elems);
-        return -1;
+        return false;
     }
+    return true;
+}
+
+int jepa_encode(jepa_context * ctx, const jepa_input * in, jepa_output * out) {
+    if (!ctx || !in || !out || !in->data) return -1;
+    const jepa_model * m = ctx->model;
+    if (!encode_input_ok(m, in)) return -1;
     out->data = nullptr; out->n_tokens = 0; out->dim = 0;
     switch (m->hp.family) {
         case JEPA_FAMILY_IJEPA:
@@ -1221,6 +1241,19 @@ int jepa_encode(jepa_context * ctx, const jepa_input * in, jepa_output * out) {
             jepa_log("jepa: jepa_encode: family '%s' is not implemented\n", m->hp.family_str.c_str());
             return -1;
     }
+}
+
+int jepa_encode_hier(jepa_context * ctx, const jepa_input * in, jepa_output * out) {
+    if (!ctx || !in || !out || !in->data) return -1;
+    const jepa_model * m = ctx->model;
+    if (m->hp.family != JEPA_FAMILY_VJEPA2_1 || jepa_model_n_hier(m) == 0) {
+        jepa_log("jepa: jepa_encode_hier: '%s' (family %s) has no hierarchical outputs\n",
+                 m->hp.name.c_str(), m->hp.family_str.c_str());
+        return -1;
+    }
+    if (!encode_input_ok(m, in)) return -1;
+    out->data = nullptr; out->n_tokens = 0; out->dim = 0;
+    return jepa_encode_video(ctx, in, out, /*hier=*/true);
 }
 
 // ---------------------------------------------------------------------------------------------

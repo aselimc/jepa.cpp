@@ -49,7 +49,7 @@
 // --threads is then
 // unused, the table's "threads / device" column carries the device name, and the JSON gains
 // "device"/"gpu"/"mul_mat_prec_f32". GPU rows are keyed by device and accumulation precision rather
-// than by thread count, so they are swept separately (scripts/bench_gpu.sh), aggregated into
+// than by thread count, so they are swept separately (scripts/bench/bench_gpu.sh), aggregated into
 // tests/results/benchmarks-gpu.json and tabulated in docs/benchmarks.md "GPU (CUDA)"; a stray --gpu
 // JSON in the CPU sweep directory is skipped rather than mixed into the thread-count tables.
 //
@@ -545,7 +545,10 @@ int main(int argc, char ** argv) {
             for (int i = 0; i < 3 && !failed; i++) {
                 jepa_free(enc.data);
                 enc = jepa_output{};
-                if (jepa_encode(ctx, &in, &enc) != 0) { failed = true; break; }
+                // the 2.1 ViT-g/G predictor reads the concatenated encoder levels
+                const bool hier = mode == "predictor" &&
+                                  jepa_model_pred_input_dim(model) > jepa_model_embed_dim(model);
+                if ((hier ? jepa_encode_hier(ctx, &in, &enc) : jepa_encode(ctx, &in, &enc)) != 0) { failed = true; break; }
                 const double e = jepa_context_last_compute_ms(ctx);
                 if (i > 0 && (enc_min == 0.0 || e < enc_min)) enc_min = e;
             }

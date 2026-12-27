@@ -549,7 +549,7 @@ def ref_lewm(src: Path, m: Model, lewm_src: Path | None):
 def check_ac(m: Model, ref: Path, tol: float | None) -> bool:
     """Run ac_predictor_forward on the GGUF alone and compare with Meta's own dump.
 
-    The dump is produced by `scripts/dump_reference.py --model vjepa2-ac-vitg`, which runs
+    The dump is produced by `scripts/parity/dump_reference.py --model vjepa2-ac-vitg`, which runs
     facebookresearch/vjepa2's `vjepa2_ac_vit_giant` on its Franka demo trajectory. Nothing here
     imports torch: the point of the numpy spec is that it re-derives the graph from the file.
     """
@@ -578,7 +578,7 @@ def check_ac(m: Model, ref: Path, tol: float | None) -> bool:
 
 # ----------------------------------------------------------------------------- main
 def check_hjepa(m: Model, ref: Path, tol: float | None) -> bool:
-    """Every hjepa graph against a scripts/hjepa_reference.py dump (the authors' PyTorch modules)."""
+    """Every hjepa graph against a scripts/parity/hjepa_reference.py dump (the authors' PyTorch modules)."""
     from . import hjepa_numpy_ref as HJ
 
     man = json.loads((ref / "manifest.json").read_text())
@@ -628,10 +628,10 @@ def main(argv=None) -> int:
     ap.add_argument("--src", default=None, help="source checkpoint directory (for the PyTorch reference)")
     ap.add_argument("--ac-ref", default=None, metavar="REFDIR",
                     help="V-JEPA 2-AC: check ac_predictor_forward against a dump from "
-                         "scripts/dump_reference.py --model vjepa2-ac-vitg (tests/fixtures/ref/vjepa2-ac-vitg). "
+                         "scripts/parity/dump_reference.py --model vjepa2-ac-vitg (tests/fixtures/ref/vjepa2-ac-vitg). "
                          "Needs no PyTorch and no source checkpoint.")
     ap.add_argument("--hjepa-ref", default=None, metavar="REFDIR",
-                    help="H-JEPA: check hjepa_numpy_ref against a dump from scripts/hjepa_reference.py "
+                    help="H-JEPA: check hjepa_numpy_ref against a dump from scripts/parity/hjepa_reference.py "
                          "(tests/fixtures/ref/<run>-<seed>). Needs no source checkpoint.")
     ap.add_argument("--lewm-src", default=None, help="checkout of stable-worldmodel (for the LeWM predictor reference)")
     ap.add_argument("--n-images", type=int, default=3)

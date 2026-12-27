@@ -406,6 +406,10 @@ FUNCTIONS: list[tuple[str, object, list]] = [
     # --- diagnostics capture
     ("jepa_error_reset", None, []),
     ("jepa_error_text", c_char_p, []),
+    # --- hierarchical encoder features (V-JEPA 2.1)
+    ("jepa_model_n_hier", c_int, [jepa_model_p]),
+    ("jepa_model_pred_input_dim", c_int, [jepa_model_p]),
+    ("jepa_encode_hier", c_int, [jepa_context_p, POINTER(jepa_input), POINTER(jepa_output)]),
 ]
 
 lib = load_library()

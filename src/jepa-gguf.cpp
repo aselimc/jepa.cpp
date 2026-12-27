@@ -997,6 +997,35 @@ jepa_model * jepa_model_load_ex(const char * gguf_path, const jepa_model_params 
             ok = false;
         }
     }
+    // V-JEPA 2.1 hierarchical outputs: a predictor that reads several levels can only be fed by
+    // jepa_encode_hier, so its level count, the encoder's and the first layer's width must agree.
+    // Checked here because ggml_mul_mat asserts on a mismatch rather than returning.
+    if (!e.hier_layers.empty()) {
+        for (size_t k = 0; k < e.hier_layers.size(); k++) {
+            if (e.hier_layers[k] < 0 || e.hier_layers[k] >= e.n_layer ||
+                (k > 0 && e.hier_layers[k] <= e.hier_layers[k - 1])) {
+                jepa_log("jepa: jepa.enc.hier_layers must be ascending layer ids below %d\n", e.n_layer);
+                ok = false;
+                break;
+            }
+            const std::string q = "enc.hier_norm." + std::to_string(k) + ".";
+            ok &= check_vec(*m, q + "weight", D);
+            ok &= check_vec(*m, q + "bias", D);
+        }
+    }
+    if (p.present && p.kind == "masked") {
+        if (p.hier_in() > 1 && jepa_model_n_hier(m) != p.hier_in()) {
+            jepa_log("jepa: the masked predictor reads %d encoder levels but this file provides %d\n",
+                     p.hier_in(), jepa_model_n_hier(m));
+            ok = false;
+        }
+        if (ggml_tensor * e0 = m->get("pred.embed.0.weight")) {
+            ok &= check_shape(*m, "pred.embed.0.weight", D * p.hier_in());
+            ok &= check_vec(*m, "pred.embed.0.bias", e0->ne[1]);
+            ok &= check_shape(*m, "pred.embed.2.weight", e0->ne[1], p.embed_dim);
+            ok &= check_vec(*m, "pred.embed.2.bias", p.embed_dim);
+        }
+    }
     if (p.present && p.kind == "ac") {
         ok &= require_tensors(*m, "the AC predictor",
                               { "pred.embed.weight", "pred.action_embed.weight", "pred.state_embed.weight",
@@ -1130,6 +1159,15 @@ int  jepa_model_n_head(const jepa_model * m)           { return m->hp.enc.n_head
 bool jepa_model_has_cls(const jepa_model * m)          { return m->hp.enc.cls_token; }
 int  jepa_model_n_registers(const jepa_model * m)      { return m->hp.enc.n_registers; }
 int  jepa_model_n_prefix_tokens(const jepa_model * m)  { return (m->hp.enc.cls_token ? 1 : 0) + m->hp.enc.n_registers; }
+int  jepa_model_n_hier(const jepa_model * m) {
+    // 0 unless every declared level has its norm: jepa_encode_hier never falls back to an un-normed level
+    for (const auto & n : m->hier_norms) if (!n.first || !n.second) return 0;
+    return (int) m->hier_norms.size();
+}
+int  jepa_model_pred_input_dim(const jepa_model * m) {
+    if (!m->hp.pred.present || m->hp.pred.kind != "masked") return 0;
+    return m->hp.enc.embed_dim * m->hp.pred.hier_in();
+}
 bool jepa_model_has_predictor(const jepa_model * m)    { return m->hp.pred.present; }
 bool jepa_model_has_head(const jepa_model * m)         { return m->hp.head.present; }
 bool jepa_model_has_projector(const jepa_model * m)    { return m->proj0_w != nullptr && m->proj2_w != nullptr; }

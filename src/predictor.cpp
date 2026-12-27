@@ -135,10 +135,11 @@ static int predict_masked(jepa_context * ctx, const jepa_output * enc,
                           int mask_index, int modality, jepa_output * out) {
     const jepa_model * m = ctx->model;
     const jepa_pred_hparams & p = m->hp.pred;
-    const int64_t enc_dim = m->hp.enc.embed_dim;
+    const int64_t enc_dim = (int64_t) m->hp.enc.embed_dim * p.hier_in();
     if (enc->dim != enc_dim) {
-        jepa_log("jepa: jepa_predict: encoder output has dim %lld, model embed_dim is %lld\n",
-                 (long long) enc->dim, (long long) enc_dim);
+        jepa_log("jepa: jepa_predict: encoder rows are %lld wide, this predictor reads %lld%s\n",
+                 (long long) enc->dim, (long long) enc_dim,
+                 p.hier_in() > 1 ? " (the concatenated levels of jepa_encode_hier, not jepa_encode)" : "");
         return -1;
     }
     if (n_target <= 0 || n_context < 0) {

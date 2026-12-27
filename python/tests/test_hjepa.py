@@ -19,7 +19,7 @@ MODEL = "ant_hjepa_l3-seed42"
 IMAGE = "coco_000000000139.jpg"
 GOAL = "coco_000000000285.jpg"
 
-# Field order of a `plan.*.plan` / `plan.hplan.levels` row: PLAN_FIELDS of scripts/hjepa_reference.py.
+# Field order of a `plan.*.plan` / `plan.hplan.levels` row: PLAN_FIELDS of scripts/parity/hjepa_reference.py.
 PLAN_FIELDS = [
     "horizon",
     "pre_decay_horizon",
