@@ -26,6 +26,8 @@ across releases.
 
 ### Changed
 
+- New README with a banner, feature maps computed by the engine (`scripts/docs/gen_readme_art.py`) and a redrawn results figure,
+  in light and dark.
 - **Scripts moved** into `scripts/bench/`, `scripts/parity/`, `scripts/docs/` and `scripts/release/`. `scripts/convert.py`,
   `scripts/jepa_convert/` and `scripts/download_*.sh` stay where they were.
 - `JEPA_BUILD_TOOLS`, `JEPA_BUILD_TESTS` and `JEPA_INSTALL` default to `OFF` when jepa.cpp is a subproject.
@@ -35,6 +37,7 @@ across releases.
 
 - The V-JEPA 2.1 converter read the wrong encoder and wrote the wrong `jepa.pred.out_dim` for ViT-g/G. Files of
   ViT-B are unaffected.
+- The macOS CI and wheel jobs use the `macos-15` runner; GitHub no longer serves `macos-14`.
 - The LeVJEPA converter recorded the VideoMix URL for every checkpoint of the family.
 - `scripts/download_models.sh` rejects unknown names, and no longer saves an HTTP error page as a model file.
 

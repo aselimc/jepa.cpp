@@ -1,26 +1,22 @@
 #!/usr/bin/env python3
-"""Generate docs/assets/hero.svg — the one figure README.md leads with.
+"""Generate docs/assets/hero.svg and hero-dark.svg — the results figure README.md leads with.
 
 Three panels, one claim each, every value read from a committed artifact:
 
-    latency on a CPU    jepa.cpp f16 against PyTorch f32, both at 32 threads, per image or clip
+    speed on a CPU      jepa.cpp f16 against PyTorch f32, both at 32 threads, per image or clip
                         (tests/results/benchmarks.json; only the rows whose PyTorch baseline
                         measures the same work, `pytorch_comparable`)
-    latency on a GPU    jepa.cpp CUDA f16 against PyTorch fp16 and fp32 on one card
+    speed on a GPU      jepa.cpp CUDA f16 and PyTorch fp16 against PyTorch fp32 on one card
                         (tests/results/benchmarks-gpu.json, rows + pytorch_gpu)
     accuracy            jepa.cpp f16 against PyTorch f32 on real tasks: Imagenette k-NN,
                         UCF-101 k-NN and the full Something-Something-v2 validation split
                         (tests/results/accuracy-{image,video,ssv2}.json)
 
-    python scripts/docs/gen_hero_figure.py                                # writes docs/assets/hero.svg
-    python scripts/docs/gen_hero_figure.py --png tmp/h.png --width-px 880 # rasterise at README width
-    python scripts/docs/gen_hero_figure.py --check                        # exit 1 if the SVG is stale
+    python scripts/docs/gen_hero_figure.py            # writes both files
+    python scripts/docs/gen_hero_figure.py --check    # exit 1 if either is stale
 
-matplotlib is the only dependency; CI installs it pinned for the --check gate (see ci.yml).  Output
-is byte-identical across runs — no timestamp, a fixed hash salt for the element ids, glyphs as
-paths — but another matplotlib may re-emit those paths and make --check report drift.
-
-A missing artifact drops the panel it feeds, with a warning on stderr, rather than failing the run.
+The SVG is written directly, with the reader's system font, so the output does not depend on a plotting
+library's version. A missing artifact drops the panel it feeds, with a warning on stderr.
 """
 from __future__ import annotations
 
@@ -28,39 +24,38 @@ import argparse
 import json
 import pathlib
 import sys
-import tempfile
-
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator  # noqa: E402
+from xml.sax.saxutils import escape
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import gen_results_figure as R  # noqa: E402  palette and the warn() helper live there
+import gen_results_figure as R  # noqa: E402  pretty names and the warn() helper live there
 
 ROOT = R.ROOT
 RESULTS = ROOT / "tests" / "results"
-OUT_SVG = ROOT / "docs" / "assets" / "hero.svg"
-
-W, H = 1200, 800            # canvas in px; GitHub shows it at 880 px, so everything is drawn large
+ASSETS = ROOT / "docs" / "assets"
 CPU_THREADS = 32
+W = 1200
+FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif"
+# jepa.cpp is the one coloured series, PyTorch is neutral; both are also named where they are drawn
+THEMES = {
+    "hero.svg": dict(page="#ffffff", card="#f6f8fa", line="#d1d9e0", ink="#1f2328", muted="#59636e", cpp="#257de0", torch="#a3acb7"),
+    "hero-dark.svg": dict(page="#0d1117", card="#151b23", line="#3d444d", ink="#f0f6fc", muted="#9198a1", cpp="#338ced", torch="#6e7681"),
+}
 
 # The workloads the CPU panel walks, left to right.  Display names only: the numbers come from the
 # artifact, and a workload whose rows are missing is dropped from the axis.
 CPU_WORK = [
-    ("lewm-pusht",                  1,  "LeWM\nimage"),
-    ("lejepa-vits16-pretrain-in1k", 1,  "LeJEPA S\nimage"),
-    ("vjepa2_1-vitb-384",           1,  "V-JEPA 2.1 B\nimage"),
-    ("ijepa_vith14_1k",             1,  "I-JEPA H\nimage"),
-    ("vjepa2_1-vitb-384",           16, "V-JEPA 2.1 B\n16 frames"),
-    ("levjepa-vitl16",              16, "LeVJEPA L\n16 frames"),
+    ("lewm-pusht",                  1,  "LeWM · image"),
+    ("lejepa-vits16-pretrain-in1k", 1,  "LeJEPA S · image"),
+    ("vjepa2_1-vitb-384",           1,  "V-JEPA 2.1 B · image"),
+    ("ijepa_vith14_1k",             1,  "I-JEPA H · image"),
+    ("vjepa2_1-vitb-384",           16, "V-JEPA 2.1 B · 16 frames"),
+    ("levjepa-vitl16",              16, "LeVJEPA L · 16 frames"),
 ]
 GPU_WORK = [
-    ("ijepa_vith14_1k",      1,  "I-JEPA H\nimage"),
-    ("vjepa2-vitl-fpc64-256", 16, "V-JEPA 2 L\n16 frames"),
-    ("levjepa-vitl16",       16, "LeVJEPA L\n16 frames"),
-    ("vjepa2-vitl-fpc64-256", 64, "V-JEPA 2 L\n64 frames"),
+    ("ijepa_vith14_1k",      1,  "I-JEPA H · image"),
+    ("vjepa2-vitl-fpc64-256", 16, "V-JEPA 2 L · 16 frames"),
+    ("levjepa-vitl16",       16, "LeVJEPA L · 16 frames"),
+    ("vjepa2-vitl-fpc64-256", 64, "V-JEPA 2 L · 64 frames"),
 ]
 
 
@@ -156,177 +151,122 @@ def accuracy_series(acc_img, acc_vid, acc_ssv2) -> list[tuple[str, str, float, f
 
 
 # --- drawing --------------------------------------------------------------------------------------
-def fmt_ms(v, _pos=None) -> str:
-    if v >= 1000:
-        return f"{v / 1000:g} s"
-    return f"{v:g} ms"
+class Svg:
+    def __init__(self, theme: dict) -> None:
+        self.t, self.out = theme, []
+
+    def text(self, x, y, s, size=17, fill="ink", weight=400, anchor="start") -> None:
+        self.out.append(f'<text x="{x:g}" y="{y:g}" font-size="{size}" font-weight="{weight}" fill="{self.t[fill]}" '
+                        f'text-anchor="{anchor}">{escape(s)}</text>')
+
+    def card(self, x, y, w, h) -> None:
+        self.out.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="14" fill="{self.t["card"]}"/>')
+
+    def bar(self, x, y, w, h, fill) -> None:   # square on the baseline, rounded at the data end
+        r = min(4, w / 2)
+        self.out.append(f'<path d="M{x:g} {y:g}h{w - r:.1f}q{r:g} 0 {r:g} {r:g}v{h - 2 * r:g}q0 {r:g} {-r:g} {r:g}h{-(w - r):.1f}z" '
+                        f'fill="{self.t[fill]}"/>')
+
+    def vline(self, x, y1, y2) -> None:
+        self.out.append(f'<path d="M{x:.1f} {y1:g}V{y2:g}" stroke="{self.t["muted"]}" stroke-width="1.5" stroke-dasharray="4 4"/>')
+
+    def document(self, h: int, title: str) -> str:
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" role="img" '
+                f'font-family="{FONT}">\n<title>{escape(title)}</title>\n'
+                f'<rect width="{W}" height="{h}" fill="{self.t["page"]}"/>\n' + "\n".join(self.out) + "\n</svg>\n")
 
 
-def style(ax, title: str) -> None:
-    ax.set_facecolor(R.PAGE)
-    for side in ("top", "right"):
-        ax.spines[side].set_visible(False)
-    for side in ("left", "bottom"):
-        ax.spines[side].set_color(R.GRID)
-    ax.tick_params(colors=R.MUTED, labelsize=12, length=0)
-    ax.set_title(title, loc="left", fontsize=15, fontweight="bold", color=R.INK, pad=14)
+def fmt_ms(v: float) -> str:
+    return f"{v / 1000:.2f} s" if v >= 1000 else f"{v:.0f} ms" if v >= 100 else f"{v:.1f} ms"
 
 
-def latency_panel(ax, title: str, labels, series) -> None:
-    """series: list of (name, colour, linestyle, values-or-None)"""
-    x = list(range(len(labels)))
-    ax.set_yscale("log")
-    for name, colour, ls, vals in series:
-        pts = [(i, v) for i, v in zip(x, vals) if v is not None]
-        if not pts:
-            continue
-        ax.plot([p[0] for p in pts], [p[1] for p in pts], ls, color=colour, lw=2.6, marker="o",
-                ms=8, mec=R.PAGE, mew=1.5, label=name, zorder=3, solid_capstyle="round")
-    ax.set_xticks(x)
-    ax.set_xticklabels(labels, fontsize=12, color=R.INK)
-    ax.set_xlim(-0.45, len(labels) - 0.55)
-    ax.yaxis.set_major_formatter(FuncFormatter(fmt_ms))
-    ax.yaxis.set_minor_locator(NullLocator())
-    ax.grid(axis="y", color=R.GRID, lw=0.8, zorder=0)
-    ax.legend(loc="upper left", frameon=False, fontsize=12.5, handlelength=2.2, borderaxespad=0.2,
-              ncol=2, columnspacing=1.4, handletextpad=0.5)
-    style(ax, title)
+def cpu_card(s: Svg, rows, x, y, w, h) -> None:
+    s.card(x, y, w, h)
+    s.text(x + 28, y + 44, "Faster than PyTorch on a CPU", 24, weight=700)
+    s.text(x + 28, y + 71, f"Speed-up per image or clip · f16 vs PyTorch f32 · {CPU_THREADS} threads", 16, "muted")
+    x0, top, step = x + 222, y + 118, (h - 140) / len(rows)
+    scale = (w - 222 - 226) / max(pt / cpp for _, cpp, pt in rows)
+    for i, (label, cpp, pt) in enumerate(rows):
+        yy, sp = top + i * step, pt / cpp
+        s.text(x0 - 14, yy + 20, label, 16, anchor="end")
+        s.bar(x0, yy, sp * scale, 28, "cpp")
+        s.text(x0 + sp * scale + 10, yy + 21, f"{sp:.1f}×", 19, weight=700)
+        s.text(x + w - 24, yy + 20, f"{fmt_ms(pt)} → {fmt_ms(cpp)}", 15, "muted", anchor="end")
+    s.vline(x0 + scale, top - 8, y + h - 20)
+    s.text(x0 + scale, top - 14, "PyTorch = 1×", 14, "muted", anchor="middle")
 
 
-def cpu_panel(ax, rows) -> None:
-    labels = [r[0] for r in rows]
-    cpp = [r[1] for r in rows]
-    pt = [r[2] for r in rows]
-    latency_panel(ax, f"On a CPU ({CPU_THREADS} threads), lower is better", labels,
-                  [("PyTorch f32", R.C_TORCH_CPU, "--", pt),
-                   ("jepa.cpp f16", R.C_CPP_CPU, "-", cpp)])
-    lo = min(min(cpp), min(pt)); hi = max(max(cpp), max(pt))
-    ax.set_ylim(lo / 3.2, hi * 3.6)
-    ax.yaxis.set_major_locator(FixedLocator([10, 100, 1000]))
-    for i, (c, p) in enumerate(zip(cpp, pt)):
-        ax.annotate(f"{p / c:.1f}×", (i, c), xytext=(0, -20), textcoords="offset points",
-                    ha="center", fontsize=12, color=R.C_CPP_CPU, fontweight="bold")
+def gpu_card(s: Svg, rows, x, y, w, h) -> None:
+    rows = [r for r in rows if r[2] and r[3]]
+    s.card(x, y, w, h)
+    s.text(x + 28, y + 44, "On a GPU", 24, weight=700)
+    s.text(x + 28, y + 71, "Speed-up over PyTorch fp32 · RTX 4500 Ada", 16, "muted")
+    ly = y + 98
+    for lx, fill, name in ((x + 28, "cpp", "jepa.cpp f16"), (x + 168, "torch", "PyTorch fp16")):
+        s.out.append(f'<rect x="{lx}" y="{ly - 11}" width="12" height="12" rx="3" fill="{s.t[fill]}"/>')
+        s.text(lx + 19, ly, name, 15, "muted")
+    x0, top, step = x + 28, y + 124, (h - 140) / len(rows)
+    scale = (w - 56 - 60) / max(p32 / min(cpp, p16) for _, cpp, p16, p32 in rows)
+    for i, (label, cpp, p16, p32) in enumerate(rows):
+        yy = top + i * step
+        s.text(x0, yy + 12, label, 15)
+        for k, (v, fill) in enumerate(((cpp, "cpp"), (p16, "torch"))):
+            s.bar(x0, yy + 20 + k * 18, p32 / v * scale, 16, fill)
+            s.text(x0 + p32 / v * scale + 8, yy + 33 + k * 18, f"{p32 / v:.1f}×", 15, weight=700 if k == 0 else 400)
 
 
-def gpu_panel(ax, rows) -> None:
-    labels = [r[0] for r in rows]
-    cpp = [r[1] for r in rows]
-    p16 = [r[2] for r in rows]
-    p32 = [r[3] for r in rows]
-    latency_panel(ax, "On one GPU (RTX 4500 Ada), batch 1", labels,
-                  [("PyTorch fp32", R.C_TORCH_CPU, "--", p32),
-                   ("PyTorch fp16", R.C_TORCH_GPU, ":", p16),
-                   ("jepa.cpp CUDA f16", R.C_CPP_GPU, "-", cpp)])
-    vals = [v for v in cpp + p16 + p32 if v is not None]
-    ax.set_ylim(min(vals) / 1.8, max(vals) * 7.0)
-    ax.yaxis.set_major_locator(FixedLocator([10, 100, 1000]))
+def accuracy_card(s: Svg, rows, x, y, w, h) -> None:
+    s.card(x, y, w, h)
+    s.text(x + 28, y + 44, "Accuracy holds on real tasks", 24, weight=700)
+    s.text(x + 28, y + 71, "jepa.cpp f16, with PyTorch f32 below it", 16, "muted")
+    step = (w - 56) / len(rows)
+    for i, (model, task, pt, cpp) in enumerate(rows):
+        xx = x + 28 + i * step
+        s.text(xx, y + 126, f"{cpp:.1f}%", 34, weight=700)
+        s.text(xx, y + 151, f"PyTorch {pt:.1f}%", 16, "muted")
+        s.text(xx, y + 184, model, 15, weight=600)
+        s.text(xx, y + 205, task, 15, "muted")
 
 
-def accuracy_panel(ax, rows) -> None:
-    n = len(rows)
-    ys = list(range(n))[::-1]
-    ax.set_facecolor(R.PAGE)
-    for y, (model, task, pt, cpp) in zip(ys, rows):
-        ax.plot([pt, cpp], [y, y], color=R.GRID, lw=3, zorder=1, solid_capstyle="round")
-        ax.plot([pt], [y], "o", color=R.C_TORCH_CPU, ms=11, mec=R.PAGE, mew=1.5, zorder=3)
-        ax.plot([cpp], [y], "o", color=R.C_CPP_CPU, ms=11, mec=R.PAGE, mew=1.5, zorder=4)
-        ax.text(1.01, y, f"{pt:.1f} %  →  {cpp:.1f} %", transform=ax.get_yaxis_transform(),
-                ha="left", va="center", fontsize=12.5, color=R.INK)
-    ax.set_yticks(ys)
-    ax.set_yticklabels([f"{m}  ·  {t}" for m, t, _, _ in rows], fontsize=12, color=R.INK)
-    for lab in ax.get_yticklabels():
-        lab.set_ha("right")
-    ax.set_ylim(-0.6, n - 0.4)
-    ax.set_xlim(0, 100)
-    ax.set_xticks([0, 25, 50, 75, 100])
-    ax.set_xticklabels(["0", "25", "50", "75", "100 %"])
-    ax.grid(axis="x", color=R.GRID, lw=0.8, zorder=0)
-    ax.spines["left"].set_visible(False)
-    style(ax, "Accuracy on real tasks, PyTorch f32 → jepa.cpp f16")
-
-
-
-def build_figure():
-    bench, bench_gpu = load("benchmarks.json"), load("benchmarks-gpu.json")
-    acc_img, acc_vid, acc_ssv2 = load("accuracy-image.json"), load("accuracy-video.json"), load("accuracy-ssv2.json")
-    cpu = cpu_series(bench) if bench else []
-    gpu = gpu_series(bench_gpu) if bench_gpu else []
-    acc = accuracy_series(acc_img, acc_vid, acc_ssv2)
-    if not (cpu or gpu or acc):
-        sys.exit("no artifact could be read; nothing to draw")
-
-    fig = plt.figure(figsize=(W / 100, H / 100), dpi=100)
-    fig.patch.set_facecolor(R.PAGE)
-    top = [k for k, v in (("cpu", cpu), ("gpu", gpu)) if v]
-    rows = (1 if top else 0) + (1 if acc else 0)
-    gs = fig.add_gridspec(rows, 1, left=0.06, right=0.97, top=0.93, bottom=0.12,
-                          hspace=0.55, height_ratios=([1.0, 0.95] if rows == 2 else [1.0]))
-    if top:
-        sub = gs[0].subgridspec(1, len(top), wspace=0.28, width_ratios=[1.35, 1.0][:len(top)])
-        for i, kind in enumerate(top):
-            ax = fig.add_subplot(sub[0, i])
-            (cpu_panel if kind == "cpu" else gpu_panel)(ax, cpu if kind == "cpu" else gpu)
+def render(theme: dict, cpu, gpu, acc) -> str:
+    s, y, said = Svg(theme), 0, []
+    if cpu or gpu:
+        h = 420
+        if cpu:
+            cpu_card(s, cpu, 0, y, 760 if gpu else W, h)
+            said.append("CPU speed-up over PyTorch: " + ", ".join(f"{n} {p / c:.1f}x" for n, c, p in cpu))
+        if gpu:
+            gpu_card(s, gpu, 780 if cpu else 0, y, 420 if cpu else W, h)
+        y += h + 20
     if acc:
-        sub = gs[rows - 1].subgridspec(1, 3, width_ratios=[0.42, 1.0, 0.30], wspace=0.0)
-        ax = fig.add_subplot(sub[0, 1])
-        accuracy_panel(ax, acc)
-    fig.text(0.06, 0.02,
-             "Every number is read from tests/results/*.json: one image or one clip per call on a Threadripper 7995WX "
-             "and one RTX 4500 Ada;\nfrozen features + nearest neighbours for the k-NN rows, the shipped classifier "
-             "head for SSv2 (24,777 validation clips).", fontsize=11, color=R.MUTED, va="bottom", linespacing=1.5)
-    return fig
-
-
-def save(fig, path: pathlib.Path, fmt: str, dpi=None) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    metadata = ({"Date": None, "Creator": "scripts/docs/gen_hero_figure.py"} if fmt == "svg"
-                else {"Software": "scripts/docs/gen_hero_figure.py"})
-    fig.savefig(path, format=fmt, facecolor=R.PAGE, metadata=metadata, dpi=dpi or fig.dpi)
+        accuracy_card(s, acc, 0, y, W, 230)
+        said.append("Accuracy, PyTorch to jepa.cpp: " + ", ".join(f"{m} {t} {p:.1f}% to {c:.1f}%" for m, t, p, c in acc))
+        y += 250
+    return s.document(y - 20, ". ".join(said))
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("-o", "--out", default=str(OUT_SVG), help="SVG to write (default docs/assets/hero.svg)")
-    ap.add_argument("--png", help="also write a PNG here, to look at; never committed")
-    ap.add_argument("--width-px", type=float, default=W,
-                    help="width of that PNG in pixels (880 is the GitHub README column)")
-    ap.add_argument("--check", action="store_true",
-                    help="regenerate into a temporary file and exit 1 if --out differs")
+    ap.add_argument("--check", action="store_true", help="exit 1 if a committed file differs from a fresh one")
     a = ap.parse_args()
-
-    matplotlib.rcdefaults()
-    matplotlib.rcParams.update({
-        "svg.hashsalt": "jepa.cpp-hero",
-        "svg.fonttype": "path",
-        "font.family": "DejaVu Sans",
-        "text.color": R.INK,
-        "axes.unicode_minus": False,
-        "path.simplify": True,
-    })
-
-    fig = build_figure()
-    out = pathlib.Path(a.out)
-    if a.png:
-        png = pathlib.Path(a.png)
-        save(fig, png, "png", dpi=a.width_px / (W / 100.0))
-        print(f"wrote {png} at {a.width_px:.0f} px wide")
-
-    if a.check:
-        with tempfile.TemporaryDirectory() as td:
-            tmp = pathlib.Path(td) / "hero.svg"
-            save(fig, tmp, "svg")
-            new = tmp.read_bytes()
-        old = out.read_bytes() if out.exists() else b""
-        if new != old:
-            print(f"{out.relative_to(ROOT) if out.is_relative_to(ROOT) else out} is stale: "
-                  f"run scripts/docs/gen_hero_figure.py", file=sys.stderr)
-            return 1
-        print(f"{out.relative_to(ROOT) if out.is_relative_to(ROOT) else out} is up to date")
-        return 0
-
-    save(fig, out, "svg")
-    print(f"wrote {out}")
-    return 0
+    bench, bench_gpu = load("benchmarks.json"), load("benchmarks-gpu.json")
+    cpu = cpu_series(bench) if bench else []
+    gpu = gpu_series(bench_gpu) if bench_gpu else []
+    acc = accuracy_series(load("accuracy-image.json"), load("accuracy-video.json"), load("accuracy-ssv2.json"))
+    if not (cpu or gpu or acc):
+        sys.exit("no artifact could be read; nothing to draw")
+    stale = False
+    for name, theme in THEMES.items():
+        path, new = ASSETS / name, render(theme, cpu, gpu, acc)
+        if not a.check:
+            path.write_text(new, encoding="utf-8")
+            print(f"wrote {path.relative_to(ROOT)}")
+        elif not path.exists() or path.read_text(encoding="utf-8") != new:
+            print(f"{path.relative_to(ROOT)} is stale: run scripts/docs/gen_hero_figure.py", file=sys.stderr)
+            stale = True
+        else:
+            print(f"{path.relative_to(ROOT)} is up to date")
+    return int(stale)
 
 
 if __name__ == "__main__":

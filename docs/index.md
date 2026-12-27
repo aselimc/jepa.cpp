@@ -14,9 +14,8 @@ top-down planner — through a set of command-line tools, one C header, and a Py
 converted files are published on Hugging Face under [**jepacpp**](https://huggingface.co/jepacpp), so
 converting anything yourself is optional: `scripts/download_models.sh` fetches them.
 
-![Three panels: latency per image or clip on a 32-thread CPU, jepa.cpp f16 against PyTorch f32;
-latency on one RTX 4500 Ada, jepa.cpp CUDA against PyTorch fp16 and fp32; and accuracy on
-Imagenette, UCF-101 and the full SSv2 validation split, PyTorch against jepa.cpp](assets/hero.svg)
+![Speed-up of jepa.cpp over PyTorch on a 32-thread CPU, 1.1 to 1.8 times; speed-up of jepa.cpp f16 and PyTorch fp16 over PyTorch fp32 on one GPU; and task accuracy of jepa.cpp beside PyTorch on six benchmarks](assets/hero.svg#only-light)
+![Speed-up of jepa.cpp over PyTorch on a 32-thread CPU, 1.1 to 1.8 times; speed-up of jepa.cpp f16 and PyTorch fp16 over PyTorch fp32 on one GPU; and task accuracy of jepa.cpp beside PyTorch on six benchmarks](assets/hero-dark.svg#only-dark)
 
 *Every number on it is read from `tests/results/*.json`, measured on a 96-core Threadripper 7995WX
 and one RTX 4500 Ada; `scripts/docs/gen_hero_figure.py` redraws it.*

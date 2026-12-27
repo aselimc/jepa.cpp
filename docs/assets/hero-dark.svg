@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 670" width="1200" height="670" role="img" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<title>CPU speed-up over PyTorch: LeWM · image 1.7x, LeJEPA S · image 1.2x, V-JEPA 2.1 B · image 1.8x, I-JEPA H · image 1.7x, V-JEPA 2.1 B · 16 frames 1.1x, LeVJEPA L · 16 frames 1.2x. Accuracy, PyTorch to jepa.cpp: I-JEPA ViT-H/14 Imagenette k-NN 95.4% to 95.3%, LeJEPA ViT-S/16 Imagenette k-NN 94.4% to 94.5%, V-JEPA 2 ViT-L fpc64 UCF-101 k-NN 88.6% to 89.5%, V-JEPA 2.1 ViT-B/384 UCF-101 k-NN 88.6% to 89.5%, LeVJEPA ViT-L/16 UCF-101 k-NN 81.9% to 81.9%, V-JEPA 2 ViT-L SSv2 SSv2 top-1 72.4% to 72.4%</title>
+<rect width="1200" height="670" fill="#0d1117"/>
+<rect x="0" y="0" width="760" height="420" rx="14" fill="#151b23"/>
+<text x="28" y="44" font-size="24" font-weight="700" fill="#f0f6fc" text-anchor="start">Faster than PyTorch on a CPU</text>
+<text x="28" y="71" font-size="16" font-weight="400" fill="#9198a1" text-anchor="start">Speed-up per image or clip · f16 vs PyTorch f32 · 32 threads</text>
+<text x="208" y="138" font-size="16" font-weight="400" fill="#f0f6fc" text-anchor="end">LeWM · image</text>
+<path d="M222 118h291.1q4 0 4 4v20q0 4 -4 4h-291.1z" fill="#338ced"/>
+<text x="527.112" y="139" font-size="19" font-weight="700" fill="#f0f6fc" text-anchor="start">1.7×</text>
+<text x="736" y="138" font-size="15" font-weight="400" fill="#9198a1" text-anchor="end">16.8 ms → 9.8 ms</text>
+<text x="208" y="184.667" font-size="16" font-weight="400" fill="#f0f6fc" text-anchor="end">LeJEPA S · image</text>
+<path d="M222 164.667h202.0q4 0 4 4v20q0 4 -4 4h-202.0z" fill="#338ced"/>
+<text x="437.968" y="185.667" font-size="19" font-weight="700" fill="#f0f6fc" text-anchor="start">1.2×</text>
+<text x="736" y="184.667" font-size="15" font-weight="400" fill="#9198a1" text-anchor="end">15.4 ms → 12.8 ms</text>
+<text x="208" y="231.333" font-size="16" font-weight="400" fill="#f0f6fc" text-anchor="end">V-JEPA 2.1 B · image</text>
+<path d="M222 211.333h308.0q4 0 4 4v20q0 4 -4 4h-308.0z" fill="#338ced"/>
+<text x="544" y="232.333" font-size="19" font-weight="700" fill="#f0f6fc" text-anchor="start">1.8×</text>
+<text x="736" y="231.333" font-size="15" font-weight="400" fill="#9198a1" text-anchor="end">110 ms → 60.3 ms</text>
+<text x="208" y="278" font-size="16" font-weight="400" fill="#f0f6fc" text-anchor="end">I-JEPA H · image</text>
+<path d="M222 258h287.0q4 0 4 4v20q0 4 -4 4h-287.0z" fill="#338ced"/>
+<text x="523.041" y="279" font-size="19" font-weight="700" fill="#f0f6fc" text-anchor="start">1.7×</text>
+<text x="736" y="278" font-size="15" font-weight="400" fill="#9198a1" text-anchor="end">250 ms → 147 ms</text>
+<text x="208" y="324.667" font-size="16" font-weight="400" fill="#f0f6fc" text-anchor="end">V-JEPA 2.1 B · 16 frames</text>
+<path d="M222 304.667h178.2q4 0 4 4v20q0 4 -4 4h-178.2z" fill="#338ced"/>
+<text x="414.185" y="325.667" font-size="19" font-weight="700" fill="#f0f6fc" text-anchor="start">1.1×</text>
+<text x="736" y="324.667" font-size="15" font-weight="400" fill="#9198a1" text-anchor="end">908 ms → 853 ms</text>
+<text x="208" y="371.333" font-size="16" font-weight="400" fill="#f0f6fc" text-anchor="end">LeVJEPA L · 16 frames</text>
+<path d="M222 351.333h196.5q4 0 4 4v20q0 4 -4 4h-196.5z" fill="#338ced"/>
+<text x="432.527" y="372.333" font-size="19" font-weight="700" fill="#f0f6fc" text-anchor="start">1.2×</text>
+<text x="736" y="371.333" font-size="15" font-weight="400" fill="#9198a1" text-anchor="end">1.75 s → 1.50 s</text>
+<path d="M393.3 110V400" stroke="#9198a1" stroke-width="1.5" stroke-dasharray="4 4"/>
+<text x="393.288" y="104" font-size="14" font-weight="400" fill="#9198a1" text-anchor="middle">PyTorch = 1×</text>
+<rect x="780" y="0" width="420" height="420" rx="14" fill="#151b23"/>
+<text x="808" y="44" font-size="24" font-weight="700" fill="#f0f6fc" text-anchor="start">On a GPU</text>
+<text x="808" y="71" font-size="16" font-weight="400" fill="#9198a1" text-anchor="start">Speed-up over PyTorch fp32 · RTX 4500 Ada</text>
+<rect x="808" y="87" width="12" height="12" rx="3" fill="#338ced"/>
+<text x="827" y="98" font-size="15" font-weight="400" fill="#9198a1" text-anchor="start">jepa.cpp f16</text>
+<rect x="948" y="87" width="12" height="12" rx="3" fill="#6e7681"/>
+<text x="967" y="98" font-size="15" font-weight="400" fill="#9198a1" text-anchor="start">PyTorch fp16</text>
+<text x="808" y="136" font-size="15" font-weight="400" fill="#f0f6fc" text-anchor="start">I-JEPA H · image</text>
+<path d="M808 144h77.2q4 0 4 4v8q0 4 -4 4h-77.2z" fill="#338ced"/>
+<text x="897.173" y="157" font-size="15" font-weight="700" fill="#f0f6fc" text-anchor="start">1.5×</text>
+<path d="M808 162h224.6q4 0 4 4v8q0 4 -4 4h-224.6z" fill="#6e7681"/>
+<text x="1044.61" y="175" font-size="15" font-weight="400" fill="#f0f6fc" text-anchor="start">4.2×</text>
+<text x="808" y="206" font-size="15" font-weight="400" fill="#f0f6fc" text-anchor="start">V-JEPA 2 L · 16 frames</text>
+<path d="M808 214h132.5q4 0 4 4v8q0 4 -4 4h-132.5z" fill="#338ced"/>
+<text x="952.531" y="227" font-size="15" font-weight="700" fill="#f0f6fc" text-anchor="start">2.5×</text>
+<path d="M808 232h215.4q4 0 4 4v8q0 4 -4 4h-215.4z" fill="#6e7681"/>
+<text x="1035.4" y="245" font-size="15" font-weight="400" fill="#f0f6fc" text-anchor="start">4.1×</text>
+<text x="808" y="276" font-size="15" font-weight="400" fill="#f0f6fc" text-anchor="start">LeVJEPA L · 16 frames</text>
+<path d="M808 284h141.1q4 0 4 4v8q0 4 -4 4h-141.1z" fill="#338ced"/>
+<text x="961.131" y="297" font-size="15" font-weight="700" fill="#f0f6fc" text-anchor="start">2.7×</text>
+<path d="M808 302h201.5q4 0 4 4v8q0 4 -4 4h-201.5z" fill="#6e7681"/>
+<text x="1021.51" y="315" font-size="15" font-weight="400" fill="#f0f6fc" text-anchor="start">3.8×</text>
+<text x="808" y="346" font-size="15" font-weight="400" fill="#f0f6fc" text-anchor="start">V-JEPA 2 L · 64 frames</text>
+<path d="M808 354h143.4q4 0 4 4v8q0 4 -4 4h-143.4z" fill="#338ced"/>
+<text x="963.435" y="367" font-size="15" font-weight="700" fill="#f0f6fc" text-anchor="start">2.7×</text>
+<path d="M808 372h300.0q4 0 4 4v8q0 4 -4 4h-300.0z" fill="#6e7681"/>
+<text x="1120" y="385" font-size="15" font-weight="400" fill="#f0f6fc" text-anchor="start">5.6×</text>
+<rect x="0" y="440" width="1200" height="230" rx="14" fill="#151b23"/>
+<text x="28" y="484" font-size="24" font-weight="700" fill="#f0f6fc" text-anchor="start">Accuracy holds on real tasks</text>
+<text x="28" y="511" font-size="16" font-weight="400" fill="#9198a1" text-anchor="start">jepa.cpp f16, with PyTorch f32 below it</text>
+<text x="28" y="566" font-size="34" font-weight="700" fill="#f0f6fc" text-anchor="start">95.3%</text>
+<text x="28" y="591" font-size="16" font-weight="400" fill="#9198a1" text-anchor="start">PyTorch 95.4%</text>
+<text x="28" y="624" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="start">I-JEPA ViT-H/14</text>
+<text x="28" y="645" font-size="15" font-weight="400" fill="#9198a1" text-anchor="start">Imagenette k-NN</text>
+<text x="218.667" y="566" font-size="34" font-weight="700" fill="#f0f6fc" text-anchor="start">94.5%</text>
+<text x="218.667" y="591" font-size="16" font-weight="400" fill="#9198a1" text-anchor="start">PyTorch 94.4%</text>
+<text x="218.667" y="624" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="start">LeJEPA ViT-S/16</text>
+<text x="218.667" y="645" font-size="15" font-weight="400" fill="#9198a1" text-anchor="start">Imagenette k-NN</text>
+<text x="409.333" y="566" font-size="34" font-weight="700" fill="#f0f6fc" text-anchor="start">89.5%</text>
+<text x="409.333" y="591" font-size="16" font-weight="400" fill="#9198a1" text-anchor="start">PyTorch 88.6%</text>
+<text x="409.333" y="624" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="start">V-JEPA 2 ViT-L fpc64</text>
+<text x="409.333" y="645" font-size="15" font-weight="400" fill="#9198a1" text-anchor="start">UCF-101 k-NN</text>
+<text x="600" y="566" font-size="34" font-weight="700" fill="#f0f6fc" text-anchor="start">89.5%</text>
+<text x="600" y="591" font-size="16" font-weight="400" fill="#9198a1" text-anchor="start">PyTorch 88.6%</text>
+<text x="600" y="624" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="start">V-JEPA 2.1 ViT-B/384</text>
+<text x="600" y="645" font-size="15" font-weight="400" fill="#9198a1" text-anchor="start">UCF-101 k-NN</text>
+<text x="790.667" y="566" font-size="34" font-weight="700" fill="#f0f6fc" text-anchor="start">81.9%</text>
+<text x="790.667" y="591" font-size="16" font-weight="400" fill="#9198a1" text-anchor="start">PyTorch 81.9%</text>
+<text x="790.667" y="624" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="start">LeVJEPA ViT-L/16</text>
+<text x="790.667" y="645" font-size="15" font-weight="400" fill="#9198a1" text-anchor="start">UCF-101 k-NN</text>
+<text x="981.333" y="566" font-size="34" font-weight="700" fill="#f0f6fc" text-anchor="start">72.4%</text>
+<text x="981.333" y="591" font-size="16" font-weight="400" fill="#9198a1" text-anchor="start">PyTorch 72.4%</text>
+<text x="981.333" y="624" font-size="15" font-weight="600" fill="#f0f6fc" text-anchor="start">V-JEPA 2 ViT-L SSv2</text>
+<text x="981.333" y="645" font-size="15" font-weight="400" fill="#9198a1" text-anchor="start">SSv2 top-1</text>
+</svg>
