@@ -111,8 +111,14 @@ print(plan.success, plan.message, plan.environment_steps, plan.environment_actio
 
 ## Demo: solving tasks in simulation
 
+![A four-legged robot walks through a maze to the place shown in a goal picture, then a robot arm lifts a cube to match another one](assets/ros2-demo.webp)
+
 [`jepa_demo`](https://github.com/aselimc/jepa.cpp/tree/main/ros2/jepa_demo) closes the loop around the planner node in MuJoCo: look, ask
 `~/plan`, execute ten steps, look again. The task is given as a picture, and no other controller is involved.
+
+The video shows solved tasks: 0 and 1 of the maze at three times real speed, and 15 of the cube at a quarter of it. Pauses for
+planning, 6 to 13 s each on a 4-core CPU, are cut. The maze was run with a quarter of the published samples, and its success
+rate was not measured.
 
 With the cube model, 22 of the 50 evaluation tasks were solved this way on a CPU, with 200 level-2 samples. The H-JEPA paper
 reports 60 % for this model with 800.

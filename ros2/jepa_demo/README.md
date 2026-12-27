@@ -26,7 +26,9 @@ ros2 launch jepa_demo task.launch.py task:=cube model:=/path/to/cube_hjepa_l3-se
 
 ```bash
 reproduce.sh evaluate cube        # 22 of 50 solved on the machine this was written on
-reproduce.sh film cube 15         # one task as a video
+reproduce.sh film ant 0 1         # the video in the documentation
+reproduce.sh film cube 15
+reproduce.sh join jepa_demo_out/ant.mp4 jepa_demo_out/cube.mp4
 ```
 
 [`scripts/make_tasks.py`](scripts/make_tasks.py) rebuilds `jepa_demo/data/`, or compares it with `--check`. These files hold the start

@@ -209,7 +209,7 @@ def test_plan(tmp_path, ros):
         bad = call(Plan.Request(observation=message(obs), goal=message(goal), step_budget=30, steps_taken=30, replan_interval=10))
         assert not bad.success and "step budget" in bad.message
         last = call(Plan.Request(observation=message(obs), goal=message(goal), step_budget=30, steps_taken=20, replan_interval=10))
-        assert last.success and set(last.planned_horizons) == {1}, last.message
+        assert last.success and last.planned_horizons[-1] == 1 and np.isnan(last.costs[-1]), last.message   # the top level is done
 
         # It proposes; it does not publish.
         topics = {name for name, _ in ros.get_publisher_names_and_types_by_node("jepa_planner", "/")}
