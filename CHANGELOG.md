@@ -8,6 +8,11 @@ across releases.
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-27
+
+The larger V-JEPA 2.1 models, LeVLJEPA and VISReg, an installable CMake package, and a reorganized repository. The C API
+only grew, and GGUF files made for 0.5.0 load unchanged.
+
 ### Added
 
 - **V-JEPA 2.1 ViT-L, ViT-g and ViT-G.** `jepa_encode_hier` returns the four encoder levels the ViT-g/G predictor
@@ -40,6 +45,13 @@ across releases.
 - The macOS CI and wheel jobs use the `macos-15` runner; GitHub no longer serves `macos-14`.
 - The LeVJEPA converter recorded the VideoMix URL for every checkpoint of the family.
 - `scripts/download_models.sh` rejects unknown names, and no longer saves an HTTP error page as a model file.
+
+### Known limitations
+
+- The new checkpoints were compared with the reference code on a CPU in f32 only. Lower dtypes were not measured, and
+  this release was not run on a GPU. V-JEPA 2 ViT-H exceeds the f32 error bound slightly
+  ([docs/papers.md](docs/papers.md)).
+- None of the new checkpoints is published as a GGUF; convert them with `scripts/convert.py`.
 
 ## [0.5.0] — 2026-11-01
 
@@ -391,5 +403,6 @@ inference time.
 - Not converted yet: V-JEPA 1, V-JEPA 2-AC, the larger V-JEPA 2 / 2.1 and I-JEPA sizes, audio and
   vision-language variants.
 
-[Unreleased]: https://github.com/aselimc/jepa.cpp/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/aselimc/jepa.cpp/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/aselimc/jepa.cpp/compare/v0.5.0...v0.6.0
 [0.1.0]: https://github.com/aselimc/jepa.cpp/releases/tag/v0.1.0

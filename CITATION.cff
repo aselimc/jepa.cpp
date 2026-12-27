@@ -4,8 +4,8 @@ type: software
 title: "jepa.cpp: inference for the JEPA family in C/C++"
 authors:
   - name: "jepa.cpp contributors"
-version: 0.5.0
-date-released: 2026-11-01
+version: 0.6.0
+date-released: 2026-12-27
 license: MIT
 repository-code: "https://github.com/aselimc/jepa.cpp"
 url: "https://aselimc.github.io/jepa.cpp/"

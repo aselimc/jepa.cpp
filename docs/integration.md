@@ -39,15 +39,15 @@ and `-DBUILD_SHARED_LIBS=OFF` to get ggml as static archives.
 include(FetchContent)
 FetchContent_Declare(jepa
   GIT_REPOSITORY https://github.com/aselimc/jepa.cpp
-  GIT_TAG        v0.5.0          # pin a tag or a commit
+  GIT_TAG        v0.6.0          # pin a tag or a commit
   GIT_SUBMODULES_RECURSE ON)
 FetchContent_MakeAvailable(jepa)
 target_link_libraries(app PRIVATE jepa)
 ```
 
-`add_subdirectory(third_party/jepa.cpp)` on a recursive clone does the same. After v0.5.0 the tools, tests
+`add_subdirectory(third_party/jepa.cpp)` on a recursive clone does the same. From v0.6.0 the tools, tests
 and install rules are off by default when jepa.cpp is not the top-level project, and the target is also
-available as `jepa::jepa`. For v0.5.0 itself, set `JEPA_BUILD_TOOLS` and `JEPA_BUILD_TESTS` to `OFF`.
+available as `jepa::jepa`. With v0.5.0 or older, set `JEPA_BUILD_TOOLS` and `JEPA_BUILD_TESTS` to `OFF`.
 
 If the parent project already builds its own ggml, note that jepa.cpp is developed and measured against
 the commit of its submodule. Other versions may not compile, and none of the published parity or timing

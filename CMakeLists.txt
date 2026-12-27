@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(jepa.cpp VERSION 0.5.0 LANGUAGES C CXX)
+project(jepa.cpp VERSION 0.6.0 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 
