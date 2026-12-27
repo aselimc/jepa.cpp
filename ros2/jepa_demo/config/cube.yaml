@@ -1,0 +1,12 @@
+# The planner settings of the H-JEPA release for OGBench Cube, three levels (config/eval/cube_l3.yaml), with fewer
+# level-2 samples: 200 instead of 800. One value per level, level 1 first.
+/**/jepa_planner:
+  ros__parameters:
+    horizons: [2, 2, 1]
+    pre_decay_horizons: [2, 0, 0]
+    samples: [25, 200, 200]
+    learning_rate: [0.1, 0.075, 0.075]
+    action_noise: [0.0, 0.01, 0.01]
+    cost_last_n: [2, 1, 1]
+    action_cost_weight: [0.2, 0.0, 0.0]
+    goal_in_skipped_level: false

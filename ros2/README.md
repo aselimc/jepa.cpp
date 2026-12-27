@@ -4,6 +4,7 @@
 |---|---|
 | `jepa_msgs` | `msg/Feature`, `srv/Plan` |
 | `jepa_ros` | `EmbedNode` (`sensor_msgs/Image` in, feature vector out) and `PlannerNode` (H-JEPA planner as a service), as components and as executables |
+| [`jepa_demo`](jepa_demo/README.md) | a simulated robot that solves tasks with the planner node |
 
 ```bash
 # in a workspace, with ROS 2 sourced

@@ -10,8 +10,13 @@ sensor_msgs/Image goal
 # Raw (not normalised) proprioception, for models that read it. Empty: the training mean.
 float32[] proprio
 float32[] goal_proprio
-# Planning horizon per level, level 1 first, in the level's own steps. Empty: the defaults of jepa-plan.
+# Planning horizon per level, level 1 first, in the level's own steps. Empty: the node's parameter.
 int32[] horizons
+# For a loop that executes `replan_interval` environment steps of each plan and then asks again: the horizons shrink
+# towards the end of an episode of `step_budget` steps, of which `steps_taken` are over. step_budget 0: as they are.
+uint32 step_budget
+uint32 steps_taken
+uint32 replan_interval
 ---
 bool success
 string message                 # why it failed, or what was assumed
@@ -22,6 +27,7 @@ string model                   # general.name of the GGUF
 uint32 steps
 uint32 action_dim
 float32[] normalized_actions
+int32[] planned_horizons       # the horizon each level was planned with
 
 # The same plan with the z-score undone: `environment_steps` rows of `environment_action_dim` values
 # in the units of the training environment. Empty (and 0 rows) if the file carries no statistics.

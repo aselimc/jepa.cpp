@@ -178,7 +178,7 @@ def test_plan(tmp_path, ros):
         spin_until(ros, future.done)
         return future.result()
 
-    with running(tmp_path, "planner_node", model=model, samples=20, iterations=20):
+    with running(tmp_path, "planner_node", model=model, samples="[20]", iterations="[20]"):
         spin_until(ros, client.service_is_ready)
         first, second = client.call_async(request), client.call_async(request)
         spin_until(ros, lambda: first.done() and second.done())
@@ -206,6 +206,10 @@ def test_plan(tmp_path, ros):
         assert not bad.success and bad.message.startswith("goal: ") and not bad.normalized_actions
         bad = call(Plan.Request(observation=message(obs), goal=message(goal), horizons=[1]))
         assert not bad.success and "horizons" in bad.message
+        bad = call(Plan.Request(observation=message(obs), goal=message(goal), step_budget=30, steps_taken=30, replan_interval=10))
+        assert not bad.success and "step budget" in bad.message
+        last = call(Plan.Request(observation=message(obs), goal=message(goal), step_budget=30, steps_taken=20, replan_interval=10))
+        assert last.success and set(last.planned_horizons) == {1}, last.message
 
         # It proposes; it does not publish.
         topics = {name for name, _ in ros.get_publisher_names_and_types_by_node("jepa_planner", "/")}

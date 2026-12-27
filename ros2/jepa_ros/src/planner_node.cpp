@@ -1,7 +1,9 @@
 // The H-JEPA planner as a service. It returns proposed actions to the caller; it has no publisher
 // for them, on purpose (see jepa_msgs/srv/Plan.srv for what the values are and are not).
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <type_traits>
 
 #include "engine.hpp"
 #include "image.hpp"
@@ -17,15 +19,26 @@ using Levels = std::vector<std::vector<float>>;
 class PlannerNode : public rclcpp::Node {
 public:
     explicit PlannerNode(const rclcpp::NodeOptions & options) : Node("jepa_planner", options), engine_(*this) {
-        const auto samples = param<int64_t>(*this, "samples", 100, "candidate plans per level");
-        const auto iterations = param<int64_t>(*this, "iterations", 90, "gradient iterations per level at most");
-        if (samples < 1 || samples > 100000) throw std::invalid_argument("'samples' has to be 1 .. 100000");
-        if (iterations < 0 || iterations > 100000) throw std::invalid_argument("'iterations' has to be 0 .. 100000");
-        samples_ = (int) samples;
-        iterations_ = (int) iterations;
-        if (jepa_hjepa_n_levels(engine_.model()) < 1) {
-            throw std::invalid_argument(std::string("not an H-JEPA model (family ") + jepa_model_family(engine_.model()) + ")");
-        }
+        const int n = jepa_hjepa_n_levels(engine_.model());
+        if (n < 1) throw std::invalid_argument(std::string("not an H-JEPA model (family ") + jepa_model_family(engine_.model()) + ")");
+        levels_.assign((size_t) n, jepa_hjepa_level_plan_default());
+        const jepa_hjepa_level_plan def = levels_[0];
+        per_level("horizons", 0, 0, 1000, "planning horizon in the level's own steps, 0 = the default of jepa-plan",
+                  [](auto & p, double v) { p.horizon = (int) v; });
+        per_level("pre_decay_horizons", 0, 0, 1000, "with a step budget: horizon until the level above is down to 1, 0 = its stride",
+                  [](auto & p, double v) { p.pre_decay_horizon = (int) v; });
+        per_level("samples", def.n_samples, 1, 100000, "candidate plans", [](auto & p, double v) { p.n_samples = (int) v; });
+        per_level("iterations", def.n_steps, 0, 100000, "gradient iterations at most", [](auto & p, double v) { p.n_steps = (int) v; });
+        per_level("cost_last_n", def.cost_last_n, 1, 1000, "how many of the last predicted states are scored",
+                  [](auto & p, double v) { p.cost_last_n = (int) v; });
+        per_level("learning_rate", def.lr, 0, 1e3, "step size of the optimiser", [](auto & p, double v) { p.lr = (float) v; });
+        per_level("action_noise", def.action_noise, 0, 1e3, "noise added to the candidates after each iteration",
+                  [](auto & p, double v) { p.action_noise = (float) v; });
+        per_level("action_cost_weight", def.action_cost_weight, 0, 1e6, "weight of agreeing with the actions of the level above",
+                  [](auto & p, double v) { p.action_cost_weight = (float) v; });
+        const bool upper = param<bool>(*this, "goal_in_skipped_level", true,
+                                       "below a skipped level, compare with the goal in that level's space (else in the planned level's own)");
+        for (int k = 1; k < n; k++) levels_[(size_t) k].horizon_one_goal_upper = upper;
         // The answer is sent from the worker thread, so a plan of several seconds does not block the executor.
         srv_ = create_service<Plan>("~/plan", [this](std::shared_ptr<rmw_request_id_t> id, std::shared_ptr<Plan::Request> req) {
             if (!worker_.offer([this, id, req] { answer(id, *req); })) {
@@ -37,6 +50,19 @@ public:
     }
 
 private:
+    // A parameter with one value per level, level 1 first; the last one counts for the levels above it.
+    template <typename T, typename Set>
+    void per_level(const char * name, T def, double lo, double hi, const char * description, Set set) {
+        using Value = std::conditional_t<std::is_integral_v<T>, int64_t, double>;
+        const auto v = param<std::vector<Value>>(*this, name, {(Value) def}, (std::string(description) + ", per level").c_str());
+        if (v.empty() || v.size() > levels_.size()) throw std::invalid_argument("'" + std::string(name) + "' needs 1 to " + std::to_string(levels_.size()) + " values");
+        for (size_t k = 0; k < levels_.size(); k++) {
+            const double x = (double) v[std::min(k, v.size() - 1)];
+            if (!(x >= lo && x <= hi)) throw std::invalid_argument("'" + std::string(name) + "' is out of range");
+            set(levels_[k], x);
+        }
+    }
+
     void send(rmw_request_id_t & id, Plan::Response & res) {
         std::lock_guard<std::mutex> lock(send_mutex_);
         srv_->send_response(id, res);
@@ -103,15 +129,22 @@ private:
         if (!req.horizons.empty() && (int) req.horizons.size() != n) {
             throw std::invalid_argument("horizons needs one value for each of the " + std::to_string(n) + " levels");
         }
-        std::vector<jepa_hjepa_level_plan> levels((size_t) n, jepa_hjepa_level_plan_default());
+        std::vector<jepa_hjepa_level_plan> levels = levels_;
         for (int k = 0; k < n; k++) {   // the defaults of tools/jepa-plan.cpp
             jepa_hjepa_level_plan & p = levels[(size_t) k];
-            p.horizon = !req.horizons.empty() ? req.horizons[(size_t) k]
-                      : n == 1 ? 4 : k == n - 1 ? 3 : 2 * jepa_hjepa_stride(m, k + 2);
+            if (!req.horizons.empty()) p.horizon = req.horizons[(size_t) k];
+            else if (p.horizon == 0) p.horizon = n == 1 ? 4 : k == n - 1 ? 3 : 2 * jepa_hjepa_stride(m, k + 2);
             if (p.horizon < 1 || p.horizon > 1000) throw std::invalid_argument("a horizon has to be 1 .. 1000");
-            p.n_samples = samples_;
-            p.n_steps = iterations_;
-            p.horizon_one_goal_upper = k > 0;
+        }
+        res.planned_horizons.clear();
+        for (const auto & p : levels) res.planned_horizons.push_back(p.horizon);
+        if (req.step_budget > 0) {
+            if (req.step_budget > 1000000 || req.replan_interval < 1 || req.replan_interval > req.step_budget || req.steps_taken >= req.step_budget) {
+                throw std::invalid_argument("a step budget needs replan_interval >= 1 and steps_taken below the budget (1000000 at most)");
+            }
+            check(jepa_hjepa_horizons(m, levels.data(), n, (int) req.replan_interval, (int) req.step_budget, (int) req.steps_taken,
+                                      res.planned_horizons.data()) == 0, "no horizon schedule");
+            for (int k = 0; k < n; k++) levels[(size_t) k].horizon = res.planned_horizons[(size_t) k];
         }
 
         const Levels now = embed(req.observation, proprio(req.proprio, "proprio", res.message), "observation");
@@ -146,7 +179,7 @@ private:
     }
 
     Engine engine_;
-    int samples_ = 0, iterations_ = 0;
+    std::vector<jepa_hjepa_level_plan> levels_;   // the parameters; a request may override the horizons
     std::mutex send_mutex_;
     rclcpp::Service<Plan>::SharedPtr srv_;
     Worker worker_;   // last: joined before anything its job uses goes away

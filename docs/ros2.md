@@ -1,7 +1,7 @@
 # ROS 2
 
-Two optional packages under [`ros2/`](https://github.com/aselimc/jepa.cpp/tree/main/ros2): `jepa_msgs` (interfaces) and
-`jepa_ros` (nodes). Nothing else in the repository depends on ROS.
+Optional packages under [`ros2/`](https://github.com/aselimc/jepa.cpp/tree/main/ros2): `jepa_msgs` (interfaces), `jepa_ros` (nodes)
+and `jepa_demo` ([a simulated robot](#demo-solving-tasks-in-simulation)). Nothing else in the repository depends on ROS.
 
 | node | in | out |
 |---|---|---|
@@ -96,13 +96,28 @@ print(plan.success, plan.message, plan.environment_steps, plan.environment_actio
 | `costs` | final cost per level: the latent distance to the target that level was given, which below the top is a state the level above predicted. NaN for a level that was skipped. It does not say whether the plan works |
 | `success`, `message` | `success` means a plan was computed. `message` is the reason it was not, or what was assumed |
 
-- `horizons` in the request sets the planning horizon per level; empty takes the defaults of `jepa-plan`. A receding-horizon
-  loop shortens them as the episode advances ([`jepa_hjepa_horizons`](api.md)).
+- `horizons` in the request sets the planning horizon per level; empty takes the node's `horizons` parameter, or the defaults of
+  `jepa-plan`. A loop that executes part of a plan and asks again passes `step_budget`, `steps_taken` and `replan_interval`, and the
+  node shortens the horizons as the episode advances ([`jepa_hjepa_horizons`](api.md)).
 - Models that also read proprioception take it raw in `proprio` and `goal_proprio`. Without them the training mean is used, and
   `message` says so.
-- Parameters: `model`, `threads` and `device` as above, `samples` (100) and `iterations` (90) per level. Fewer are faster.
+- Parameters: `model`, `threads` and `device` as above, and the planner's own: `samples` ([100]), `iterations` ([90]), `cost_last_n`,
+  `learning_rate`, `action_noise` and `action_cost_weight`. These take one value per level, level 1 first, and the last one counts for
+  the levels above it: `-p samples:="[25,200]"`. Fewer samples and iterations are faster.
+- `horizons` and `pre_decay_horizons` are parameters of the same form, and `goal_in_skipped_level` a single switch.
+  [`jepa_demo/config`](https://github.com/aselimc/jepa.cpp/tree/main/ros2/jepa_demo/config) has the settings of two released models.
 - One plan at a time: a request during another is refused with `busy with another plan`. A running plan cannot be
   cancelled, and shutdown waits for it.
+
+## Demo: solving tasks in simulation
+
+[`jepa_demo`](https://github.com/aselimc/jepa.cpp/tree/main/ros2/jepa_demo) closes the loop around the planner node in MuJoCo: look, ask
+`~/plan`, execute ten steps, look again. The task is given as a picture, and no other controller is involved.
+
+With the cube model, 22 of the 50 evaluation tasks were solved this way on a CPU, with 200 level-2 samples. The H-JEPA paper
+reports 60 % for this model with 800.
+
+Its README has the commands and scripts that repeat the measurement and record videos.
 
 ## What was checked
 

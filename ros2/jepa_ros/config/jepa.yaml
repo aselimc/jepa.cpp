@@ -12,5 +12,13 @@
   ros__parameters:
     threads: 0
     device: -1
-    samples: 100      # candidate plans per level
-    iterations: 90    # gradient iterations per level at most
+    # One value per level, level 1 first; the last one counts for the levels above it.
+    horizons: [0]               # in the level's own steps; 0 = the default of jepa-plan
+    pre_decay_horizons: [0]     # with a step budget in the request; 0 = the stride of the level above
+    samples: [100]              # candidate plans
+    iterations: [90]            # gradient iterations at most
+    cost_last_n: [1]            # how many of the last predicted states are scored
+    learning_rate: [0.1]
+    action_noise: [0.0]         # added to the candidates after each iteration
+    action_cost_weight: [0.0]   # weight of agreeing with the actions of the level above
+    goal_in_skipped_level: true # below a level of horizon 1, compare with the goal in that level's space
