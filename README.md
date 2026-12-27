@@ -103,7 +103,7 @@ build/jepa-quantize in-f16.gguf out-q8_0.gguf q8_0
 
 <p align="center">
   <a href="docs/ros2.md#demo-solving-tasks-in-simulation"><img src="docs/assets/ros2-demo.webp" width="800" alt="A four-legged robot walks through a maze to the place shown in a goal picture, then a robot arm lifts a cube to match another one"></a><br>
-  <sub>H-JEPA solving tasks given as a picture, in simulation through the ROS 2 planner node. Solved examples; planning pauses are cut.</sub>
+  <sub>H-JEPA reaching goals shown in a picture, in simulation through the ROS 2 planner node. The maze robot also gets its joint state, now and at the goal. Solved examples; planning pauses are cut.</sub>
 </p>
 
 **On a robot:** optional [ROS 2 packages](ros2/README.md) publish image features and answer planning requests with proposed actions.
