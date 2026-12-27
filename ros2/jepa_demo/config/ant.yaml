@@ -1,0 +1,10 @@
+# The planner settings of the H-JEPA release for Visual AntMaze, three levels (config/eval/ant_l3.yaml), with a
+# quarter of its samples ([100, 100, 400]) so that a CPU can follow. One value per level, level 1 first.
+/**/jepa_planner:
+  ros__parameters:
+    horizons: [4, 2, 5]
+    pre_decay_horizons: [2, 2, 0]
+    samples: [25, 25, 100]
+    learning_rate: [0.06, 0.1, 0.1]
+    cost_last_n: [2, 1, 1]
+    goal_in_skipped_level: true

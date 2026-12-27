@@ -1,0 +1,24 @@
+# Parameters of both nodes, at their defaults. They are read once, at start-up.
+# The model paths come from the launch arguments, or from a `model:` line here.
+/**/jepa_embed:
+  ros__parameters:
+    threads: 0        # CPU threads per encode; 0 = all of them, which starves the other nodes of a small robot
+    device: -1        # -1 = CPU, N = the N-th GPU (needs a build with -DJEPA_CUDA=ON)
+    pooling: ""       # mean | cls | lewm; "" = cls if the model has a CLS token, else mean
+    max_rate: 10.0    # images accepted per second at most; 0.0 = no limit
+    frames: 1         # video models only: encode the last N accepted images as one clip
+
+/**/jepa_planner:
+  ros__parameters:
+    threads: 0
+    device: -1
+    # One value per level, level 1 first; the last one counts for the levels above it.
+    horizons: [0]               # in the level's own steps; 0 = the default of jepa-plan
+    pre_decay_horizons: [0]     # with a step budget in the request; 0 = the stride of the level above
+    samples: [100]              # candidate plans
+    iterations: [90]            # gradient iterations at most
+    cost_last_n: [1]            # how many of the last predicted states are scored
+    learning_rate: [0.1]
+    action_noise: [0.0]         # added to the candidates after each iteration
+    action_cost_weight: [0.0]   # weight of agreeing with the actions of the level above
+    goal_in_skipped_level: true # below a level of horizon 1, compare with the goal in that level's space

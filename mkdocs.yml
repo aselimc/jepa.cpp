@@ -59,6 +59,7 @@ nav:
       - Getting started: getting-started.md
       - Integration: integration.md
       - Serving: serving.md
+      - ROS 2: ros2.md
       - Releases: releases.md
   - Reference:
       - C API: api.md

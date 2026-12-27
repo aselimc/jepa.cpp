@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>jepa_demo</name>
+  <version>0.1.0</version>
+  <description>H-JEPA solving simulated tasks through the planner node of jepa_ros</description>
+  <maintainer email="73101853+aselimc@users.noreply.github.com">jepa.cpp contributors</maintainer>
+  <license>MIT</license>
+  <url type="repository">https://github.com/aselimc/jepa.cpp</url>
+
+  <exec_depend>jepa_msgs</exec_depend>
+  <exec_depend>jepa_ros</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-pil</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <test_depend>python3-pytest</test_depend>
+  <!-- mujoco and ogbench come from pip: see README.md -->
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

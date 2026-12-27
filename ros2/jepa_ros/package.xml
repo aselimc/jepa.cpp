@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>jepa_ros</name>
+  <version>0.1.0</version>
+  <description>ROS 2 nodes for jepa.cpp: image embeddings, and H-JEPA plans as a service</description>
+  <maintainer email="73101853+aselimc@users.noreply.github.com">jepa.cpp contributors</maintainer>
+  <license>MIT</license>
+  <url type="repository">https://github.com/aselimc/jepa.cpp</url>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>jepa_msgs</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>sensor_msgs</depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>python3-numpy</test_depend>
+  <test_depend>rclpy</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

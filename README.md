@@ -101,6 +101,13 @@ build/jepa-quantize in-f16.gguf out-q8_0.gguf q8_0
 **In your own project:** one C header, [`include/jepa.h`](include/jepa.h), and `find_package(jepa)` after `cmake --install`. See the
 [integration guide](https://aselimc.github.io/jepa.cpp/integration/).
 
+<p align="center">
+  <a href="docs/ros2.md#demo-solving-tasks-in-simulation"><img src="docs/assets/ros2-demo.webp" width="800" alt="A four-legged robot walks through a maze to the place shown in a goal picture, then a robot arm lifts a cube to match another one"></a><br>
+  <sub>H-JEPA solving tasks given as a picture, in simulation through the ROS 2 planner node. Solved examples; planning pauses are cut.</sub>
+</p>
+
+**On a robot:** optional [ROS 2 packages](ros2/README.md) publish image features and answer planning requests with proposed actions.
+
 ## Models
 
 Ready to download from [**huggingface.co/jepacpp**](https://huggingface.co/jepacpp). Start with **f16**; **q8_0** is about half

@@ -8,6 +8,12 @@ across releases.
 
 ## [Unreleased]
 
+### Added
+
+- **ROS 2 packages** under `ros2/`, optional: `jepa_ros` publishes image features and offers the H-JEPA planner as a service that
+  returns proposed actions, `jepa_msgs` holds the interfaces ([docs/ros2.md](docs/ros2.md)). `jepa_demo` solves simulated tasks with the planner (a robot arm
+  and a walking robot in MuJoCo), with scripts that repeat the measurement and record videos.
+
 ## [0.6.0] — 2026-12-27
 
 The larger V-JEPA 2.1 models, LeVLJEPA and VISReg, an installable CMake package, and a reorganized repository. The C API

@@ -26,6 +26,7 @@ and one RTX 4500 Ada; `scripts/docs/gen_hero_figure.py` redraws it.*
 |---|---|
 | [Getting started](getting-started.md) | build (CPU and CUDA), download the published GGUFs or convert the checkpoints yourself, the per-model licence table, one worked example per tool, running the test suite |
 | [Integration](integration.md) | use the library from another project: `find_package`, `FetchContent`, FFI, and how to cite it |
+| [ROS 2](ros2.md) | image features as a topic and the H-JEPA planner as a service |
 | [Models and papers](papers.md) | what is supported and how far each checkpoint was checked, candidate models, the wider JEPA literature |
 | [Architecture](architecture.md) | the shared ViT graph, the family matrix, the 3-D RoPE specification, preprocessing, attention and precision, batching, the GPU backend, the runtime switches, and the parity methodology |
 | [Serving](serving.md) | `jepa-server` over HTTP: the endpoints and their request and response shapes, dynamic batching and what it is and is not allowed to change, the Python client, the Docker images, and the measured throughput and latency by concurrency and batch size |
