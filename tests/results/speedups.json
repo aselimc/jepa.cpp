@@ -1,0 +1,238 @@
+{
+ "task": "CPU time of two versions of jepa.cpp, scripts/bench/bench_compare.py; ms is per item, or per rollout step",
+ "date": "2026-12-28",
+ "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+ "threads": 4,
+ "before_commit": "47350c6",
+ "after_commit": "fc31955",
+ "rows": [
+  {
+   "label": "LeJEPA ViT-S/16, image",
+   "model": "lejepa-vits16-pretrain-in1k-f16",
+   "args": [],
+   "before_ms": [
+    68.7825,
+    66.3301,
+    73.313,
+    62.3334,
+    58.8112,
+    67.8918,
+    68.8641,
+    61.8386,
+    59.8643,
+    66.841,
+    75.4176,
+    59.3895,
+    76.6604,
+    62.0136,
+    78.3247
+   ],
+   "after_ms": [
+    57.7148,
+    53.9248,
+    49.3616,
+    49.3709,
+    49.8466,
+    52.9127,
+    50.5029,
+    50.0107,
+    52.4131,
+    54.0866,
+    56.2711,
+    61.37,
+    46.3877,
+    48.9123,
+    53.99
+   ],
+   "left_out": "rounds disagree on whether it is faster: the machine was not quiet enough for a run this short"
+  },
+  {
+   "label": "LeWM ViT-Ti/14, image",
+   "model": "lewm-pusht-f16",
+   "args": [],
+   "before_ms": [
+    27.0978,
+    28.205,
+    25.5086,
+    32.0944,
+    30.6932,
+    28.2402,
+    27.9463,
+    35.4297,
+    27.3074,
+    24.7468,
+    33.7454,
+    33.0102,
+    31.095,
+    29.3374,
+    29.4415
+   ],
+   "after_ms": [
+    26.9356,
+    25.6027,
+    31.1364,
+    26.3885,
+    27.4117,
+    27.5329,
+    24.4853,
+    26.824,
+    23.2472,
+    26.4177,
+    27.4391,
+    27.6289,
+    27.8101,
+    26.9672,
+    24.3585
+   ],
+   "left_out": "rounds disagree on whether it is faster: the machine was not quiet enough for a run this short"
+  },
+  {
+   "label": "V-JEPA 2.1 ViT-B/384, image",
+   "model": "vjepa2_1-vitb-384-f16",
+   "args": [
+    "--frames",
+    "1"
+   ],
+   "before_ms": [
+    677.6566,
+    675.113,
+    699.7997,
+    678.2251,
+    540.2118,
+    633.7483,
+    672.1792,
+    694.7688,
+    698.3321,
+    621.1276,
+    691.7502,
+    674.7733,
+    676.2793,
+    640.5651,
+    632.3315
+   ],
+   "after_ms": [
+    729.4668,
+    577.6983,
+    554.545,
+    558.3095,
+    494.3981,
+    603.2676,
+    584.6667,
+    481.2459,
+    531.0945,
+    582.5482,
+    605.5258,
+    532.0054,
+    513.1186,
+    565.7649,
+    499.9279
+   ],
+   "left_out": "rounds disagree on whether it is faster: the machine was not quiet enough for a run this short"
+  },
+  {
+   "label": "V-JEPA 2 ViT-L, 16 frames",
+   "model": "vjepa2-vitl-fpc64-256-f16",
+   "args": [
+    "--frames",
+    "16"
+   ],
+   "before_ms": [
+    9040.4055,
+    8907.3921,
+    9196.0809,
+    8375.8656,
+    8270.0601,
+    8251.1759,
+    8240.3418
+   ],
+   "after_ms": [
+    8629.6884,
+    8072.5719,
+    7724.2463,
+    7886.1441,
+    7460.0117,
+    7742.5462,
+    7290.9259
+   ]
+  },
+  {
+   "label": "LeVJEPA ViT-L/16, 16 frames",
+   "model": "levjepa-vitl16-f16",
+   "args": [
+    "--frames",
+    "16"
+   ],
+   "before_ms": [
+    14426.8565,
+    12525.4774,
+    12296.794,
+    12817.0939,
+    12985.6621,
+    14013.3859,
+    14369.1154
+   ],
+   "after_ms": [
+    12084.1219,
+    11696.0794,
+    11363.7038,
+    11564.0405,
+    12718.5002,
+    12601.4321,
+    11961.5838
+   ],
+   "left_out": "larger than the GELU's share of this encoder's time explains"
+  },
+  {
+   "label": "V-JEPA 2-AC rollout, 2 steps",
+   "model": "vjepa2-ac-vitg-f16",
+   "args": [
+    "--mode",
+    "ac-rollout",
+    "--batch",
+    "4",
+    "--steps",
+    "2"
+   ],
+   "before_ms": [
+    5653.166,
+    4746.6314,
+    4748.8145,
+    5071.1826,
+    5218.1009
+   ],
+   "after_ms": [
+    3124.5719,
+    3149.2711,
+    3095.9815,
+    2980.9842,
+    2961.0532
+   ]
+  },
+  {
+   "label": "V-JEPA 2-AC rollout, 4 steps",
+   "model": "vjepa2-ac-vitg-f16",
+   "args": [
+    "--mode",
+    "ac-rollout",
+    "--batch",
+    "4",
+    "--steps",
+    "4"
+   ],
+   "before_ms": [
+    8622.7761,
+    8999.9672,
+    8876.7723,
+    8443.6034,
+    8628.8886
+   ],
+   "after_ms": [
+    3525.3063,
+    4052.4121,
+    3490.8886,
+    3504.559,
+    3316.9636
+   ]
+  }
+ ]
+}

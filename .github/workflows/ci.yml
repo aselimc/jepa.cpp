@@ -293,6 +293,7 @@ jobs:
         run: |
           python scripts/docs/gen_results_figure.py --check
           python scripts/docs/gen_hero_figure.py --check
+          python scripts/docs/gen_speedup_figure.py --check
 
       # docs/benchmarks.md has no CI gate: scripts/docs/gen_benchmarks_md.py rebuilds it from the sweep
       # directory tmp/bench, which is git-ignored and measured on a known-idle box. Its `--check`
