@@ -319,6 +319,11 @@ candidate 1, the reference's is 2), i.e. the model chooses a different action. q
 ranking on the CPU, but their worst rollout row is already at cosine 0.54–0.58. **f16 is the dtype to
 plan with**; q8_0 is usable for a single step and marginal over a horizon; q4_* is encoder-grade only.
 
+The CPU rows were re-run on 2026-12-28 on the published files, on a 4-core AVX-512 Xeon at 4 threads. f32,
+f16 and q8_0 pass every check of `test-predictor --ac`; q4_0 and q4_k miss its rollout and energy bars. The
+quantized rows reproduced to 1e-07. The second rollout step is sensitive to the CPU at f16 (there
+0.9999888 / 0.9945213, energy 3.6e-04) and the f32 energy error read 2.0e-07; the table keeps the larger errors.
+
 Four invariants beyond the reference comparison, all gated by `test-predictor --ac`:
 
 | invariant | CPU (every dtype) | CUDA f32 | CUDA f16 |
