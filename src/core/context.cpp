@@ -50,6 +50,7 @@ jepa_context * jepa_context_new(jepa_model * model, jepa_context_params params) 
     // Graph validation (jepa_graph_validate): mandatory on a GPU, opt-in on the CPU.
     ctx->validate_graph = ctx->is_gpu;
     if (const char * s = getenv("JEPA_VALIDATE_GRAPH")) ctx->validate_graph = atoi(s) != 0;
+    if (const char * s = getenv("JEPA_AC_KV_CACHE")) ctx->ac_kv_cache = atoi(s) != 0;
     // GGML_PREC_F32 mul_mat: a GPU default decided per family, off on the CPU where it means
     // nothing. $JEPA_GPU_PREC selects either value explicitly; docs/architecture.md "Attention and
     // precision" and docs/performance.md "Accumulation precision on a GPU" carry the measurements.

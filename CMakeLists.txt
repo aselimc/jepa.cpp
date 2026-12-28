@@ -96,6 +96,7 @@ set(JEPA_SOURCES
   src/image/image-io.cpp
   src/image/preprocess.cpp
   src/image/resize.cpp
+  src/models/ac-kv-cache.cpp
   src/models/ac-predictor.cpp
   src/models/ac-rollout.cpp
   src/models/ac-state.cpp

@@ -20,6 +20,7 @@
 #include "ggml.h"
 #include "gguf.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -405,6 +406,37 @@ static void test_loader() {
         jepa_error_reset();
         check("ac/rollout-past-frame-slots",
               jepa_ac_rollout(ac, c.data(), 1, sv.data(), av.data(), nullptr, 1, F + 1, ro.data()) != 0);
+        // The key/value cache of a rollout changes what is computed, not the result: from one and from
+        // two observed frames, up to the last frame slot, with and without flash attention.
+        for (int variant = 0; variant < 4; variant++) {
+            const int n_seed = 1 + variant % 2, K = 3, H = F + 1 - n_seed;
+            auto fill = [](size_t n, int mul, float scale) {
+                std::vector<float> x(n);
+                for (size_t i = 0; i < n; i++) x[i] = scale * (float) ((i * (size_t) mul) % 31) - 15.0f * scale;
+                return x;
+            };
+            const auto lat = fill((size_t) n_seed * HW * D, 13, 0.05f), poses = fill((size_t) n_seed * S, 7, 0.02f),
+                       hist = fill((size_t) n_seed * A, 5, 0.02f), acts = fill((size_t) K * H * A, 11, 0.02f);
+            std::vector<float> got[2];
+            bool ran = H > 1;
+            for (int cached = 0; cached < 2; cached++) {
+                errs_setenv("JEPA_AC_KV_CACHE", cached ? "1" : "0");
+                jepa_context_params cp = jepa_context_default_params();
+                cp.use_flash_attn = variant < 2;
+                jepa_context * rc = jepa_context_new(am, cp);
+                got[cached].resize((size_t) K * H * HW * D);
+                ran = ran && rc && jepa_ac_rollout_ex(rc, lat.data(), n_seed, hist.data(), poses.data(), acts.data(),
+                                                      nullptr, K, H, got[cached].data()) == 0;
+                jepa_context_free(rc);
+            }
+            errs_unsetenv("JEPA_AC_KV_CACHE");
+            double worst = 0.0;
+            for (size_t i = 0; i < got[0].size(); i++) worst = std::max(worst, (double) std::fabs(got[0][i] - got[1][i]));
+            const bool ok = ran && worst <= 1e-5;   // NaN fails
+            printf("%s ac/rollout-kv-cache (n_seed %d, H %d, %s): max|d| %.1e\n", ok ? "ok  " : "FAIL", n_seed, H,
+                   variant < 2 ? "flash" : "naive", worst);
+            ok ? g_pass++ : g_fail++;
+        }
         // the cached planning context (7.2): null arguments, a handle from another context, and the
         // frame-slot capacity, which is what a receding-horizon planner runs into.
         std::vector<float> lat((size_t) HW * D, 0.1f), st1((size_t) S, 0.0f), a1((size_t) A, 0.0f);

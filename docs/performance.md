@@ -510,6 +510,10 @@ pick these shapes up are in `scripts/bench/bench_gpu.grid` and the `pred_kind = 
 
 ### Planning: what a CEM decision costs
 
+**The rollout numbers of this section predate the key/value cache**
+([architecture](architecture.md#keys-and-values-across-the-steps-of-a-rollout)), which computes 2 frames instead of 3 at H = 2 and
+4 instead of 10 at H = 4. `JEPA_AC_KV_CACHE=0` reproduces them.
+
 The KPI for a world model is not a forward pass, it is a **decision**: one CEM iteration scores K
 candidate action sequences over an H-step horizon, and a planner runs several iterations per
 observation. `jepa-bench --mode ac-plan` times exactly that (`jepa_ac_plan`, ms per iteration);

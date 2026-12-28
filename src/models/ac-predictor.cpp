@@ -79,13 +79,14 @@ jepa_rope3d_params jepa_ac_rope_params(const jepa_model & m, int n_frames) {
 //           or nullptr. At least one of `shared` / `tail` must be given; T = n_shared + n_tail.
 // act_in  : [action_dim, T, B] F32   (always per-candidate: the last observed frame already carries
 // st_in   : [state_dim,  T, B] F32    the candidate's first planned action, and both are 2 rows)
-// mask    : [N, N] F16 additive block-causal mask (nullptr for T == 1) with N = T*(n_cond+HW)
+// mask    : [N_kv, N] F16 additive block-causal mask (nullptr for T == 1) with N = T*(n_cond+HW)
 // cos/sin : [head_dim, 1, N] F32
 // n_out   : how many trailing frames to project (T for every prefix, 1 for the next frame only)
 // returns [out_dim, n_out*HW, B] F32
 ggml_tensor * jepa_build_ac(jepa_context * ctx, ggml_tensor * shared, ggml_tensor * tail,
                             ggml_tensor * act_in, ggml_tensor * st_in,
-                            ggml_tensor * mask, ggml_tensor * cos_t, ggml_tensor * sin_t, int n_out) {
+                            ggml_tensor * mask, ggml_tensor * cos_t, ggml_tensor * sin_t, int n_out,
+                            const jepa_ac_kv_cache * kv) {
     const jepa_model * m = ctx->model;
     const jepa_pred_hparams & p = m->hp.pred;
     ggml_context * g = ctx->ctx_g.get();
@@ -135,6 +136,11 @@ ggml_tensor * jepa_build_ac(jepa_context * ctx, ggml_tensor * shared, ggml_tenso
         return jepa_rope3d_apply(gc, t, cos_t, sin_t);
     };
     for (int i = 0; i < p.n_layer; i++) {
+        if (kv) {
+            opts.kv_hook = [ctx, kv, i](ggml_context *, ggml_tensor ** k, ggml_tensor ** v) {
+                jepa_ac_kv_cache_extend(ctx, *kv, i, k, v);
+            };
+        }
         seq = jepa_build_block(g, seq, m->pred_layers[i], opts);
     }
 
@@ -187,7 +193,8 @@ extern "C" bool jepa_ac_normalize_reps(const jepa_model * model) {
 // ---------------------------------------------------------------------------------------------
 int jepa_ac_predict_split(jepa_context * ctx, ggml_tensor * shared_dev, const float * shared_rows,
                             int n_shared, const float * tail_rows, int n_tail, int n_batch,
-                            const float * actions, const float * states, int n_out, jepa_output * out) {
+                            const float * actions, const float * states, int n_out, jepa_ac_kv_cache * kv,
+                            jepa_output * out) {
     const jepa_model * m = ctx->model;
     const jepa_pred_hparams & p = m->hp.pred;
     const int64_t enc_dim = m->hp.enc.embed_dim;
@@ -196,10 +203,11 @@ int jepa_ac_predict_split(jepa_context * ctx, ggml_tensor * shared_dev, const fl
     const int64_t K = p.n_cond_tokens;
     const int64_t A = p.action_dim, S = p.state_dim;
     const int64_t T = (int64_t) n_shared + n_tail, B = n_batch;
-    const int n_frames = (int) T;
+    const int64_t held = kv ? kv->n_frames : 0;       // frames before these, in the cache
+    const int n_frames = (int) (held + T);
 
     if (T <= 0 || B <= 0) {
-        jepa_log("jepa: jepa_ac_predict: need n_frames > 0 and n_batch > 0 (got %d / %d)\n", n_frames, n_batch);
+        jepa_log("jepa: jepa_ac_predict: need n_frames > 0 and n_batch > 0 (got %d / %d)\n", (int) T, n_batch);
         return -1;
     }
     // The interleave in jepa_build_ac builds exactly the two rows the released checkpoint has --
@@ -213,13 +221,13 @@ int jepa_ac_predict_split(jepa_context * ctx, ggml_tensor * shared_dev, const fl
                  p.cond_order.empty() ? "action,state" : p.cond_order.c_str());
         return -1;
     }
-    if (p.n_frames > 0 && T > p.n_frames) {
+    if (p.n_frames > 0 && n_frames > p.n_frames) {
         jepa_log("jepa: jepa_ac_predict: %d context frames, but the predictor's block-causal mask was "
                  "built for %d frame slots (jepa.pred.n_frames)\n", n_frames, p.n_frames);
         return -1;
     }
-    const int64_t N = T * (K + HW);
-    const double need = jepa_activation_bytes((double) N * (double) B, Dp, p.ffn_dim) + 2.0 * (double) N * (double) N;   // + the F16 mask
+    const int64_t N = T * (K + HW), N_kv = n_frames * (K + HW);
+    const double need = jepa_activation_bytes((double) N * (double) B, Dp, p.ffn_dim) + 2.0 * (double) N * (double) N_kv;   // + the F16 mask
     if (!jepa_fits_budget(ctx, "jepa_ac_predict", need, "a graph over %lld frames x %lld candidates",
                           (long long) T, (long long) B)) return -1;
     if (!ctx->params.use_flash_attn || !jepa_gpu_flash_ok(ctx, p.head_dim_eff())) {
@@ -232,28 +240,28 @@ int jepa_ac_predict_split(jepa_context * ctx, ggml_tensor * shared_dev, const fl
     {
         size_t r = 0;
         for (int64_t t = 0; t < T; t++) {
-            const int32_t base = (int32_t) (t * HW);
+            const int32_t base = (int32_t) ((held + t) * HW);
             for (int64_t c = 0; c < K; c++) ids[r++] = base;
             for (int64_t i = 0; i < HW; i++) ids[r++] = base + (int32_t) i;
         }
     }
-    const jepa_rope3d_params rp = jepa_ac_rope_params(*m, (int) T);
+    const jepa_rope3d_params rp = jepa_ac_rope_params(*m, n_frames);
     std::vector<float> cosv, sinv;
     jepa_rope3d_tables_ids(rp, ids.data(), (int) ids.size(), cosv, sinv);
 
-    // Host-built block-causal mask over frames: row block t sees key blocks 0..t
+    // Host-built block-causal mask over frames: row block t sees the cached frames and key blocks 0..t
     // (build_action_block_causal_attention_mask, modules.py:12-24). F16 serves both
     // ggml_flash_attn_ext (which requires it) and ggml_soft_max_ext (docs/ggml-notes.md §2).
     std::vector<ggml_fp16_t> mdata;
     const bool want_mask = T > 1 && p.frame_causal;
     if (want_mask) {
         const ggml_fp16_t zero = ggml_fp32_to_fp16(0.0f), ninf = ggml_fp32_to_fp16(-INFINITY);
-        mdata.assign((size_t) N * N, ninf);
+        mdata.assign((size_t) N * N_kv, ninf);
         const int64_t NT = K + HW;
         for (int64_t t1 = 0; t1 < T; t1++) {
             for (int64_t i = 0; i < NT; i++) {
-                ggml_fp16_t * row = mdata.data() + (size_t) (t1 * NT + i) * N;
-                for (int64_t j = 0; j < (t1 + 1) * NT; j++) row[j] = zero;
+                ggml_fp16_t * row = mdata.data() + (size_t) (t1 * NT + i) * N_kv;
+                for (int64_t j = 0; j < (held + t1 + 1) * NT; j++) row[j] = zero;
             }
         }
     }
@@ -283,7 +291,7 @@ int jepa_ac_predict_split(jepa_context * ctx, ggml_tensor * shared_dev, const fl
     ggml_set_input(st_in);
     ggml_tensor * mask = nullptr;
     if (want_mask) {
-        mask = ggml_new_tensor_2d(g, GGML_TYPE_F16, N, N);
+        mask = ggml_new_tensor_2d(g, GGML_TYPE_F16, N_kv, N);
         ggml_set_input(mask);
     }
     ggml_tensor * cos_t = ggml_new_tensor_3d(g, GGML_TYPE_F32, rp.head_dim, 1, N);
@@ -291,7 +299,7 @@ int jepa_ac_predict_split(jepa_context * ctx, ggml_tensor * shared_dev, const fl
     ggml_set_input(cos_t);
     ggml_set_input(sin_t);
 
-    ggml_tensor * y = jepa_build_ac(ctx, shared, tail, act_in, st_in, mask, cos_t, sin_t, n_out);
+    ggml_tensor * y = jepa_build_ac(ctx, shared, tail, act_in, st_in, mask, cos_t, sin_t, n_out, kv);
     if (!y) return -1;
     ggml_build_forward_expand(ctx->gf, y);
     if (!jepa_graph_alloc(ctx)) return -1;
@@ -307,6 +315,7 @@ int jepa_ac_predict_split(jepa_context * ctx, ggml_tensor * shared_dev, const fl
     ggml_backend_tensor_set(cos_t, cosv.data(), 0, cosv.size() * sizeof(float));
     ggml_backend_tensor_set(sin_t, sinv.data(), 0, sinv.size() * sizeof(float));
     if (jepa_graph_compute(ctx) != 0) return -1;
+    if (kv && n_frames <= kv->capacity) kv->n_frames = n_frames;   // jepa_ac_kv_cache_extend stored them
 
     jepa_rows res;
     if (!res.alloc((int64_t) n_out * HW * B, y->ne[0])) return -1;
@@ -320,7 +329,7 @@ int jepa_ac_predict_split(jepa_context * ctx, ggml_tensor * shared_dev, const fl
 static int ac_predict(jepa_context * ctx, const float * context, int n_frames, int n_batch,
                       const float * actions, const float * states, int n_out, jepa_output * out) {
     return jepa_ac_predict_split(ctx, nullptr, nullptr, 0, context, n_frames, n_batch,
-                            actions, states, n_out, out);
+                            actions, states, n_out, nullptr, out);
 }
 
 static int ac_entry(jepa_context * ctx, const float * context, int n_frames, int n_batch,

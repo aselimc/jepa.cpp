@@ -75,10 +75,8 @@ ggml_tensor * jepa_build_attention(ggml_context * ctx, ggml_tensor * q, ggml_ten
     ggml_tensor * kp = ggml_permute(ctx, k, 0, 2, 1, 3);
     ggml_tensor * vp = ggml_permute(ctx, v, 0, 2, 1, 3);
     if (opts.flash) {
-        if (opts.kv_type != GGML_TYPE_F32) {
-            kp = ggml_cast(ctx, kp, opts.kv_type);
-            vp = ggml_cast(ctx, vp, opts.kv_type);
-        }
+        if (kp->type != opts.kv_type) kp = ggml_cast(ctx, kp, opts.kv_type);
+        if (vp->type != opts.kv_type) vp = ggml_cast(ctx, vp, opts.kv_type);
         ggml_tensor * out = ggml_flash_attn_ext(ctx, qp, kp, vp, opts.mask, scale, 0.0f, 0.0f);  // [hd, n_head, n_q, B]
         ggml_flash_attn_ext_set_prec(out, GGML_PREC_F32);
         return ggml_reshape_3d(ctx, out, hd * n_head, n_q, B);
@@ -106,6 +104,7 @@ ggml_tensor * jepa_build_block(ggml_context * ctx, ggml_tensor * x, const jepa_l
         q = opts.qk_hook(ctx, q, false);
         k = opts.qk_hook(ctx, k, true);
     }
+    if (opts.kv_hook) opts.kv_hook(ctx, &k, &v);
     ggml_tensor * a = jepa_build_attention(ctx, q, k, v, opts.attn);
     a = jepa_build_linear(ctx, a, L.out_w, L.out_b);
     if (L.ls1) a = ggml_mul(ctx, a, L.ls1);
