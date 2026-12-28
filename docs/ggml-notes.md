@@ -289,7 +289,9 @@ Elementwise ops (32 threads, 1M elements, §6 for the `ggml_gelu` trap):
 * **Fully masked rows**: flash → zeros, `ggml_soft_max_ext` → NaN. If the AC predictor ever produces a query that
   attends nothing (it does not with a block-causal mask, the diagonal block is always allowed), only flash is safe.
 * **`ggml_gelu` is the tanh approximation and runs through an F16 lookup table on CPU** (max error 3.9e-3 vs erf-GELU);
-  all Meta JEPAs use `gelu_erf` → use **`ggml_gelu_erf`**, which is exact to 4.5e-7 (`erff` per element).
+  all Meta JEPAs use `gelu_erf` → use **`ggml_gelu_erf`**, which is exact to 4.5e-7. On the CPU it calls
+  `erff` once per element, 11-20 % of a small encoder's time, so `jepa_build_act` replaces it there with a vectorised custom op of
+  the same accuracy (`src/graph/gelu.cpp`).
 * **`ggml_norm` has no affine part**: `ggml_norm(x, eps)` then `ggml_mul(., w)` + `ggml_add(., b)`. Error 5e-7 on
   1024-wide rows (eps 1e-6).
 * **Softmax memory is reused in place** by `ggml_gallocr` (SOFT_MAX is in `ggml_op_can_inplace`), so the naive path

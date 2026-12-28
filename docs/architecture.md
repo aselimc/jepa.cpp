@@ -459,7 +459,7 @@ CMakeLists.txt        the library, options and install rules; tools/ and tests/ 
 cmake/                the find_package(jepa) config (docs/integration.md)
 src/core/             what everything stands on: errors, devices, hparams, model and context structs
 src/loader/           GGUF -> jepa_model: metadata parsing and every check on an untrusted file
-src/graph/            ggml building blocks, 3-D RoPE, and running a graph on a backend
+src/graph/            ggml building blocks, 3-D RoPE, the CPU's erf GELU, and running a graph on a backend
 src/image/            image files and pixels -> normalised float tensors (resize matching PIL/torchvision)
 src/models/           encoders, the attentive-pool head, and one file per predictor (masked, LeWM, AC, H-JEPA)
 src/planning/         planners: the H-JEPA gradient solver on its own autodiff tape, the V-JEPA 2-AC CEM

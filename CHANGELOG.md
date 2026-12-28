@@ -19,11 +19,14 @@ across releases.
 
 - The Linux and macOS wheels are published independently, and the `wheels` workflow can publish an existing tag by hand.
 - `src/` has one directory per layer (`core`, `loader`, `graph`, `image`, `models`, `planning`) instead of ten files around one
-  internal header; [docs/architecture.md](docs/architecture.md) has the map. Outputs are bit-identical on a CPU.
+  internal header; [docs/architecture.md](docs/architecture.md) has the map. The move itself changes no output.
 - `include/jepa.h` is ordered by topic (library, devices, model, context, preprocessing, encoder, one section per predictor) with the
   conventions stated once at the top. No name, signature or value changed.
 - libjepa keeps its copy of stb_image to itself, so a program with its own can link `libjepa.a`.
 - Every refusal over `$JEPA_MAX_GRAPH_MIB` has the same wording: the entry point, what was asked for, the estimate and the limit.
+
+- The erf GELU of a CPU context is vectorised (`src/graph/gelu.cpp`) instead of one `erff` call per element: 6-18 % less encode time
+  on 4 AVX-512 cores, at the same accuracy. CPU outputs differ from 0.6.0 in the last bits. GPU contexts are unchanged.
 
 ### Fixed
 

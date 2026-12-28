@@ -1,4 +1,5 @@
 #include "graph/builders.h"
+#include "graph/gelu.h"
 
 #include <cmath>
 
@@ -10,6 +11,7 @@ ggml_tensor * jepa_build_layer_norm(ggml_context * ctx, ggml_tensor * x, ggml_te
 }
 
 thread_local bool jepa_mul_mat_prec_f32 = false;
+thread_local bool jepa_act_on_cpu       = false;
 
 ggml_tensor * jepa_build_linear(ggml_context * ctx, ggml_tensor * x, ggml_tensor * w, ggml_tensor * b) {
     x = ggml_mul_mat(ctx, w, x);
@@ -25,7 +27,7 @@ ggml_tensor * jepa_build_linear(ggml_context * ctx, ggml_tensor * x, ggml_tensor
 
 ggml_tensor * jepa_build_act(ggml_context * ctx, ggml_tensor * x, jepa_act_id act) {
     switch (act) {
-        case JEPA_ACT_GELU_ERF:  return ggml_gelu_erf(ctx, x);
+        case JEPA_ACT_GELU_ERF:  return jepa_act_on_cpu ? jepa_build_gelu_erf_cpu(ctx, x) : ggml_gelu_erf(ctx, x);
         case JEPA_ACT_GELU_TANH: return ggml_gelu(ctx, x);
         case JEPA_ACT_SILU:      return ggml_silu(ctx, x);
         case JEPA_ACT_RELU:      return ggml_relu(ctx, x);

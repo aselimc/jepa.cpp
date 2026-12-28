@@ -91,6 +91,7 @@ set(JEPA_SOURCES
   src/graph/attention.cpp
   src/graph/builders.cpp
   src/graph/exec.cpp
+  src/graph/gelu.cpp
   src/graph/rope3d.cpp
   src/image/image-io.cpp
   src/image/preprocess.cpp
@@ -116,15 +117,17 @@ set(JEPA_SOURCES
 # vectorises; like ggml's own kernels it is built for the host CPU unless JEPA_NATIVE is off.
 # Contraction is off for those files whatever the target: a fused multiply-add in a loop's vector
 # body and a separate multiply and add in its scalar remainder made the planner's last bits depend
-# on buffer alignment. MSVC does not contract under its default /fp:precise.
+# on buffer alignment. MSVC does not contract under its default /fp:precise. src/graph/gelu.cpp is a
+# loop of the same kind and is built the same way; without -fno-trapping-math gcc vectorises it for AVX-512 only.
 if(NOT MSVC)
   include(CheckCXXCompilerFlag)
-  set(_plan_flags -ffp-contract=off)
+  set(_kernel_flags -ffp-contract=off)
   check_cxx_compiler_flag(-march=native JEPA_HAS_MARCH_NATIVE)
   if(JEPA_NATIVE AND JEPA_HAS_MARCH_NATIVE)
-    list(APPEND _plan_flags -march=native)
+    list(APPEND _kernel_flags -march=native)
   endif()
-  set_source_files_properties(${JEPA_PLANNER_SOURCES} PROPERTIES COMPILE_OPTIONS "${_plan_flags}")
+  set_source_files_properties(${JEPA_PLANNER_SOURCES} PROPERTIES COMPILE_OPTIONS "${_kernel_flags}")
+  set_source_files_properties(src/graph/gelu.cpp PROPERTIES COMPILE_OPTIONS "${_kernel_flags};-fno-trapping-math")
 endif()
 find_package(Threads REQUIRED)
 

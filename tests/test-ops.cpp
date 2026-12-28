@@ -22,6 +22,7 @@
 // mask is the one R^2 term in that graph, so a clip long enough to be a mistake has to be refused
 // rather than allocated ($JEPA_MAX_GRAPH_MIB, docs/architecture.md "Block-causal attention").
 #include "graph/exec.h"
+#include "graph/gelu.h"
 #include "graph/rope3d.h"
 #include "models/encoder.h"
 #include "jepa.h"
@@ -36,6 +37,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -437,6 +439,53 @@ static bool run_budget_case(const char * gguf) {
 }
 
 
+// --- the vectorised erf GELU (src/graph/gelu.h) -------------------------------------------------
+// Against double precision over the range activations take, and at the values with a special case.
+// The result may not depend on how the threads split the tensor.
+static bool run_gelu_case() {
+    const int64_t n = 2000003;   // odd, so every split leaves a scalar remainder
+    std::vector<float> x((size_t) n), y((size_t) n);
+    for (int64_t i = 0; i < n; i++) x[(size_t) i] = -12.0f + 24.0f * (float) i / (float) (n - 1);
+    jepa_gelu_erf(n, x.data(), y.data());
+    double err = 0.0;
+    for (int64_t i = 0; i < n; i++) {
+        const double v = x[(size_t) i];
+        err = std::max(err, std::fabs(0.5 * v * (1.0 + std::erf(v * 0.70710678118654752440)) - (double) y[(size_t) i]));
+    }
+
+    const float inf = std::numeric_limits<float>::infinity();
+    const float in[6] = { 0.0f, 1e30f, -1e30f, inf, 1e-30f, std::numeric_limits<float>::quiet_NaN() };
+    float out[6];
+    jepa_gelu_erf(6, in, out);
+    const bool special = out[0] == 0.0f && out[1] == 1e30f && out[2] == 0.0f && out[3] == inf &&
+                         std::fabs(out[4] - 5e-31f) < 1e-36f && std::isnan(out[5]);
+
+    bool same = true;
+    for (int n_threads : { 1, 3, 8 }) {
+        ggml_backend_t backend = ggml_backend_cpu_init();
+        ggml_backend_cpu_set_n_threads(backend, n_threads);
+        ggml_init_params ip = { 1 << 20, nullptr, true };
+        ggml_context * g = ggml_init(ip);
+        ggml_tensor * t = ggml_new_tensor_1d(g, GGML_TYPE_F32, n);
+        ggml_cgraph * gf = ggml_new_graph(g);
+        ggml_tensor * r = jepa_build_gelu_erf_cpu(g, t);
+        ggml_build_forward_expand(gf, r);
+        ggml_backend_buffer_t buf = ggml_backend_alloc_ctx_tensors(g, backend);
+        ggml_backend_tensor_set(t, x.data(), 0, ggml_nbytes(t));
+        std::vector<float> z((size_t) n);
+        same = ggml_backend_graph_compute(backend, gf) == GGML_STATUS_SUCCESS && same;
+        ggml_backend_tensor_get(r, z.data(), 0, ggml_nbytes(r));
+        same = memcmp(z.data(), y.data(), (size_t) n * sizeof(float)) == 0 && same;
+        ggml_backend_buffer_free(buf);
+        ggml_free(g);
+        ggml_backend_free(backend);
+    }
+    const bool pass = err < 2e-6 && special && same;
+    printf("gelu  max|err| vs double %.2e, special values %s, 1/3/8 threads %s  %s\n", err,
+           special ? "ok" : "WRONG", same ? "identical" : "DIFFER", pass ? "OK" : "FAIL");
+    return pass;
+}
+
 static bool parse_manifest(const std::string & path, std::vector<test_case> & cases) {
     FILE * f = fopen(path.c_str(), "r");
     if (!f) { fprintf(stderr, "cannot open %s\n", path.c_str()); return false; }
@@ -493,6 +542,7 @@ int main(int argc, char ** argv) {
     }
     printf("%d/%d cases passed (tolerance %.0e)\n", (int) cases.size() - n_fail, (int) cases.size(), TOL);
     if (!run_mask_case(backend)) ++n_fail;
+    if (!run_gelu_case()) ++n_fail;
     if (!budget_model.empty() && !run_budget_case(budget_model.c_str())) ++n_fail;
 
     if (n_fail == 0) {
