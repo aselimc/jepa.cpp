@@ -28,6 +28,7 @@ struct jepa_context {
     ggml_cgraph *       gf      = nullptr;   // current graph
     size_t              graph_max_nodes = 0;
     double              last_compute_ms = 0; // wall time of the last ggml_backend_graph_compute
+    bool                ac_kv_cache = true;  // keep keys and values across the steps of an AC rollout
     int                 max_batch = 0;       // image items per encoder graph (0 -> JEPA_DEFAULT_MAX_BATCH)
     int                 last_batch = 1;      // items in the graph built last (jepa_context_last_batch)
     size_t              max_graph_bytes = 0; // refuse a batched graph bigger than this (0 -> default)

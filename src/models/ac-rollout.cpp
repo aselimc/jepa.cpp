@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "core/output.h"
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -57,11 +58,14 @@ static int ac_rollout(jepa_context * ctx, ggml_tensor * seed_dev, const float * 
         memcpy(st.data() + (size_t) c * n_seq * S, seed_states, (size_t) n_seed * S * sizeof(float));
     }
 
+    // Without a cache every step runs the whole context again; with one, only the newest frame.
+    std::unique_ptr<jepa_ac_kv_cache> kv;
+    if (horizon > 1) kv = jepa_ac_kv_cache_new(ctx, (int) n_seq - 1, n_cand);
+
     double total_ms = 0;
-    std::vector<float> act_buf, st_buf;
+    std::vector<float> act_buf, st_buf, tail_buf;
     for (int step = 0; step < horizon; step++) {
         const int64_t T = (int64_t) n_seed + step;       // context frames for this step
-        const int64_t n_tail = T - n_seed;               // of which predicted
         // Frame j carries the action that drives the step it starts and the pose AT frame j.
         // Observed frames before the last take `seed_actions` (real history) when the caller has it;
         // the last observed frame is where planning starts, so it takes the candidate's action 0.
@@ -89,34 +93,37 @@ static int ac_rollout(jepa_context * ctx, ggml_tensor * seed_dev, const float * 
                 }
             }
         }
-        act_buf.resize((size_t) n_cand * T * A);
-        st_buf.resize((size_t) n_cand * T * S);
+        // The frames this step feeds the predictor, [first, T): observed ones, then predicted ones.
+        const int64_t first  = kv ? kv->n_frames : 0;
+        const int64_t n_in   = T - first;
+        const int64_t n_obs  = std::max<int64_t>(0, n_seed - first);   // all or none of the observed frames
+        const int64_t n_tail = n_in - n_obs;
+        const int64_t skip   = T - n_seed - n_tail;                    // predicted frames in the cache
+        act_buf.resize((size_t) n_cand * n_in * A);
+        st_buf.resize((size_t) n_cand * n_in * S);
         for (int c = 0; c < n_cand; c++) {
-            memcpy(act_buf.data() + (size_t) c * T * A, act.data() + (size_t) c * n_seq * A,
-                   (size_t) T * A * sizeof(float));
-            memcpy(st_buf.data() + (size_t) c * T * S, st.data() + (size_t) c * n_seq * S,
-                   (size_t) T * S * sizeof(float));
+            memcpy(act_buf.data() + (size_t) c * n_in * A, act.data() + ((size_t) c * n_seq + first) * A,
+                   (size_t) n_in * A * sizeof(float));
+            memcpy(st_buf.data() + (size_t) c * n_in * S, st.data() + ((size_t) c * n_seq + first) * S,
+                   (size_t) n_in * S * sizeof(float));
         }
-        // The tail rows have to be contiguous per candidate for this step's length, which they are:
-        // candidate c owns slots [c*n_tail_max, c*n_tail_max + n_tail).
-        std::vector<float> tail_buf;
+        // Candidate c owns the tail slots [c*n_tail_max, (c+1)*n_tail_max); the predictor wants its
+        // n_tail frames next to the next candidate's, which they are when they fill the slots.
         const float * tail_ptr = nullptr;
-        if (n_tail > 0) {
-            if (n_tail == n_tail_max) {
-                tail_ptr = tail.data();
-            } else {
-                tail_buf.resize((size_t) n_cand * n_tail * per_frame);
-                for (int c = 0; c < n_cand; c++) {
-                    memcpy(tail_buf.data() + (size_t) c * n_tail * per_frame,
-                           tail.data() + (size_t) c * n_tail_max * per_frame,
-                           (size_t) n_tail * per_frame * sizeof(float));
-                }
-                tail_ptr = tail_buf.data();
+        if (n_tail > 0 && n_tail == n_tail_max) {
+            tail_ptr = tail.data();
+        } else if (n_tail > 0) {
+            tail_buf.resize((size_t) n_cand * n_tail * per_frame);
+            for (int c = 0; c < n_cand; c++) {
+                memcpy(tail_buf.data() + (size_t) c * n_tail * per_frame,
+                       tail.data() + ((size_t) c * n_tail_max + skip) * per_frame,
+                       (size_t) n_tail * per_frame * sizeof(float));
             }
+            tail_ptr = tail_buf.data();
         }
         jepa_owned_output step_out;
-        if (jepa_ac_predict_split(ctx, seed_dev, seed_rows, n_seed, tail_ptr, (int) n_tail, n_cand,
-                             act_buf.data(), st_buf.data(), 1, &step_out) != 0) {
+        if (jepa_ac_predict_split(ctx, n_obs ? seed_dev : nullptr, seed_rows, (int) n_obs, tail_ptr, (int) n_tail,
+                                  n_cand, act_buf.data(), st_buf.data(), 1, kv.get(), &step_out) != 0) {
             return -1;
         }
         total_ms += ctx->last_compute_ms;
@@ -125,8 +132,8 @@ static int ac_rollout(jepa_context * ctx, ggml_tensor * seed_dev, const float * 
         for (int c = 0; c < n_cand; c++) {
             const float * pred = step_out.data + (size_t) c * per_frame;
             memcpy(out + ((size_t) c * horizon + step) * per_frame, pred, (size_t) per_frame * sizeof(float));
-            if (n_tail < n_tail_max) {
-                memcpy(tail.data() + ((size_t) c * n_tail_max + n_tail) * per_frame, pred,
+            if (step < n_tail_max) {
+                memcpy(tail.data() + ((size_t) c * n_tail_max + step) * per_frame, pred,
                        (size_t) per_frame * sizeof(float));
             }
         }

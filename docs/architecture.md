@@ -319,6 +319,7 @@ reason a single backend beats a scheduler; every measurement on this site warms 
 | `JEPA_VALIDATE_GRAPH=0` | — | disable the pre-compute graph validation. Debugging only — without it an unsupported node on a single CUDA backend computes a silently wrong answer |
 | `JEPA_MAX_BATCH` | `--batch B` | image items per encoder graph; default 32 |
 | `JEPA_MAX_GRAPH_MIB` | — | cap on the compute arena; larger inputs are split across graphs |
+| `JEPA_AC_KV_CACHE=0` | — | recompute the earlier frames at every step of a V-JEPA 2-AC rollout instead of keeping their keys and values; same output |
 | `JEPA_KV_F16` / `JEPA_KV_F32` | `--kv-f16` / `--kv-f32` | override the automatic flash-attention K/V dtype (CPU; on CUDA F16 is forced and the request is logged once) |
 
 `jepa_context_set_mul_mat_prec_f32(ctx, false)` is the API form of `JEPA_GPU_PREC=f16`, and
@@ -362,6 +363,20 @@ sampled (translation and the gripper; rotation is hard zeros), and `selected.std
 **unbiased** estimator, a factor 1.155 at topk = 4 applied every iteration. Replaying the random
 draws their loop made, jepa.cpp returns the same plan to max |Δ| 2.98e-08
 ([parity](parity.md#v-jepa-2-ac-jepapredkind-ac-the-action-conditioned-world-model)).
+
+### Keys and values across the steps of a rollout
+
+Step h of a rollout conditions on the n observed frames and the h frames predicted before it. Attention is causal over
+frames, and a frame's latents, action, pose and RoPE positions are fixed once the rollout has passed it, so its keys
+and values are too. A rollout keeps them on the compute device (`src/models/ac-kv-cache.h`) and runs the blocks over
+the newest frame only: n + H − 1 frames for the whole rollout instead of n + (n + 1) + … + (n + H − 1). With one
+observed frame that is 2 instead of 3 at H = 2 and 4 instead of 10 at H = 4.
+
+The output is the same: bit-identical to recomputing on the CPU, with flash and with naive attention (`test-errors`).
+The price is memory. For V-JEPA 2-AC (24 layers, 258 rows of 1024 per frame, F16) a frame of one candidate takes
+24.2 MiB, and the cache holds the n + H − 2 frames before the last step's: 1.5 GiB for 64 candidates at H = 2, 4.5 GiB at H = 4.
+It is allocated per call and freed with it. A cache over `$JEPA_MAX_GRAPH_MIB`, or one that does not fit on
+the device, is logged once and the rollout recomputes instead.
 
 ## Robustness
 

@@ -71,6 +71,21 @@ on that one. The column keeps the single-shot rule so that every row divides by 
 11:44 and 23:05 UTC, all starting on an idle box; PyTorch column from the fixture manifests'
 `timing_s.forward_s`. Machine-readable twin: `tests/results/benchmarks.json`.*
 
+### Relative speed-up of the vectorised GELU and the rollout cache
+
+![Horizontal bars, speed-up over the version before: V-JEPA 2 ViT-L on a 16-frame clip 1.10 times, a V-JEPA 2-AC rollout
+of 2 steps 1.70 times and one of 4 steps 2.45 times](assets/speedups.svg)
+
+The tables on this page predate two changes to the CPU path: the erf GELU is vectorised, which every encoder and
+predictor gains from, and a V-JEPA 2-AC rollout keeps the
+[keys and values](architecture.md#keys-and-values-across-the-steps-of-a-rollout) of earlier frames, which is most of
+the gain of the two rollout bars. The figure compares the two versions on a **4-core virtual machine**, not on the box above, so read
+the ratios and not against the milliseconds of the tables. The bar is the median over alternating rounds and the line the smallest and largest.
+Four encoders were measured and left out because the machine was too noisy to trust their numbers.
+
+*Source: `tests/results/speedups.json`, which holds every round and the reason for each row left out. `scripts/bench/bench_compare.py`
+measures two builds, `scripts/docs/gen_speedup_figure.py` redraws the figure.*
+
 ## GPU encoder
 
 Optional build (`-DJEPA_CUDA=ON`, then `--gpu [N]`). Best of 5 runs after 2 warmups, `GGML_PREC_F32`
@@ -509,6 +524,10 @@ pick these shapes up are in `scripts/bench/bench_gpu.grid` and the `pred_kind = 
 `scripts/bench/bench_all.sh`.*
 
 ### Planning: what a CEM decision costs
+
+**The rollout numbers of this section predate the key/value cache**
+([architecture](architecture.md#keys-and-values-across-the-steps-of-a-rollout)), which computes 2 frames instead of 3 at H = 2 and
+4 instead of 10 at H = 4. `JEPA_AC_KV_CACHE=0` reproduces them.
 
 The KPI for a world model is not a forward pass, it is a **decision**: one CEM iteration scores K
 candidate action sequences over an H-step horizon, and a planner runs several iterations per

@@ -25,6 +25,9 @@ across releases.
 - libjepa keeps its copy of stb_image to itself, so a program with its own can link `libjepa.a`.
 - Every refusal over `$JEPA_MAX_GRAPH_MIB` has the same wording: the entry point, what was asked for, the estimate and the limit.
 
+- A V-JEPA 2-AC rollout, and so the planner, keeps the keys and values of the frames it has been through instead of recomputing
+  them at every step (`src/models/ac-kv-cache.cpp`). Same output, more memory;
+  `JEPA_AC_KV_CACHE=0` turns it off ([docs/architecture.md](docs/architecture.md)).
 - The erf GELU of a CPU context is vectorised (`src/graph/gelu.cpp`) instead of one `erff` call per element: 6-18 % less encode time
   on 4 AVX-512 cores, at the same accuracy. CPU outputs differ from 0.6.0 in the last bits. GPU contexts are unchanged.
 

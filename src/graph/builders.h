@@ -20,6 +20,9 @@ struct jepa_attn_opts {
 // Used by the video encoder for 3-D RoPE. Must return a tensor of the same shape.
 using jepa_qk_hook = std::function<ggml_tensor * (ggml_context * ctx, ggml_tensor * x, bool is_k)>;
 
+// Replaces the k and v views a block attends to, after qk_hook. Used to prepend cached frames.
+using jepa_kv_hook = std::function<void(ggml_context * ctx, ggml_tensor ** k, ggml_tensor ** v)>;
+
 struct jepa_block_opts {
     float       ln_eps  = 1e-6f;
     jepa_act_id act     = JEPA_ACT_GELU_ERF;
@@ -27,6 +30,7 @@ struct jepa_block_opts {
     int         head_dim = 0;              // 0 -> embed_dim / n_head
     jepa_attn_opts attn;
     jepa_qk_hook   qk_hook;               // optional
+    jepa_kv_hook   kv_hook;               // optional
 };
 
 // Set by jepa_graph_begin from the context it is building for (thread_local: two contexts on two
