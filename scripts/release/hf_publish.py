@@ -216,8 +216,8 @@ MODELS = [
         below_bar={},
         note=(
             "The widest and deepest encoder in the set, and the one whose per-token tail is longest: at f16 the worst\n"
-            "token of a 2048-token clip reads cosine 0.30 while the median reads 0.99986 and the pooled feature is\n"
-            "exact to six digits. **Pool it, or use f32 if you consume individual tokens.** Its f32 CPU `rel_max` also\n"
+            "token of a 2048-token clip reads cosine 0.30 while the median reads 0.99986 and the pooled feature\n"
+            "0.99999. **Pool it, or use f32 if you consume individual tokens.** Its f32 CPU `rel_max` also\n"
             "sits above a bound calibrated on ViT-L on one of six calibration clips (2.3e-03 against 1e-03) at cosine\n"
             "0.999975 — accumulated float32 round-off over 40 blocks, measured and explained in\n"
             "[parity]({site}/parity/).\n\n"
@@ -234,6 +234,7 @@ MODELS = [
         short="vjepa2-ac",
         title="V-JEPA 2-AC ViT-g (action-conditioned world model)",
         parity_name="vjepa2-ac-vitg",
+        world_model=True,
         ref_dir="vjepa2-ac-vitg",
         quant_section="V-JEPA 2-AC ViT-g",
         image_model=None,
@@ -269,7 +270,11 @@ MODELS = [
             "build/jepa-worldmodel --ac -m {base}-f16.gguf --image ctx.png --goal goal.png \\",
             "    --actions-npy actions.npy   # float32 [K, H, 7]",
         ],
-        below_bar={"q8_0": "multi-step rollouts", "q4_0": "multi-step rollouts", "q4_k": "multi-step rollouts"},
+        below_bar={
+            "q4_0": "is for the encoder only: its rollouts drift too far to plan with",
+            "q4_k": "is for the encoder only: its rollouts drift too far to plan with, and on a GPU it picked a "
+                    "different action from the reference",
+        },
         note=(
             "**Plan with f16.** A rollout compounds — step h's input is step h-1's output — so the worst predicted\n"
             "token of a 2-step rollout falls from 0.9925 at f16 to 0.9368 at q8_0 to 0.5429 at q4_k, and at q4_k on\n"
@@ -476,14 +481,17 @@ def strip_md(cell: str) -> str:
 
 
 def md_tables(path: pathlib.Path):
-    """Yield (heading, header_cells, row_cells) for every pipe table, tracking the enclosing heading."""
-    heading = ""
+    """Yield (section, heading, header_cells, row_cells) for every pipe table: the enclosing `##` and the
+    nearest heading of any level."""
+    section = heading = ""
     lines = path.read_text().splitlines()
     i = 0
     while i < len(lines):
         line = lines[i]
         if line.startswith("#"):
             heading = line.lstrip("#").strip()
+            if not line.startswith("###"):
+                section = heading
         if line.startswith("|") and i + 1 < len(lines) and re.fullmatch(r"\|[\s:|-]+\|", lines[i + 1].strip()):
             header = [c.strip() for c in line.strip().strip("|").split("|")]
             rows = []
@@ -491,7 +499,7 @@ def md_tables(path: pathlib.Path):
             while i < len(lines) and lines[i].startswith("|"):
                 rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
                 i += 1
-            yield heading, header, rows
+            yield section, heading, header, rows
             continue
         i += 1
 
@@ -499,25 +507,36 @@ def md_tables(path: pathlib.Path):
 def read_parity() -> dict:
     """(parity_name, ftype) -> list of dicts of the CPU test-parity rows of docs/parity.md."""
     out: dict = {}
-    for heading, header, rows in md_tables(DOCS / "parity.md"):
+    for section, _, header, rows in md_tables(DOCS / "parity.md"):
         low = [h.lower() for h in header]
         if "model" not in low or "ftype" not in low or "cos mean" not in low:
             continue
-        if "cuda" in heading.lower() or "gpu" in heading.lower():
-            continue  # the GPU section has the same shape; the cards report the CPU backend
+        if "gpu" in section.lower():
+            continue  # the GPU section's tables have the same shape; the cards report the CPU backend
         idx = {h: k for k, h in enumerate(low)}
         for r in rows:
             if len(r) != len(header):
                 continue
             rec = {h: strip_md(r[k]) for h, k in idx.items()}
+            if rec.get("backend", "CPU") != "CPU":
+                continue  # a table that mixes backends says so per row
             out.setdefault((rec["model"], rec["ftype"]), []).append(rec)
     return out
+
+
+def read_ac() -> dict:
+    """ftype -> the CPU row of docs/parity.md's V-JEPA 2-AC world-model table."""
+    for _, _, header, rows in md_tables(DOCS / "parity.md"):
+        if "energy rel" in header and "argmin" in header:
+            recs = [dict(zip(header, map(strip_md, r))) for r in rows if len(r) == len(header)]
+            return {r["ftype"]: r for r in recs if r["backend"] == "CPU"}
+    sys.exit("docs/parity.md: the V-JEPA 2-AC world-model table is gone -- its card quotes it")
 
 
 def read_quant() -> dict:
     """(quant_section, type) -> {tensor: {metric: value}}, plus ('__source__', section) -> ftype."""
     out: dict = {}
-    for heading, header, rows in md_tables(DOCS / "quantization.md"):
+    for _, heading, header, rows in md_tables(DOCS / "quantization.md"):
         low = [h.lower() for h in header]
         if not low or low[0] != "type" or "tensor" not in low:
             continue
@@ -596,11 +615,22 @@ def pct(x: float) -> str:
 # ---------------------------------------------------------------------------------------------
 
 
+def ac_cell(row: dict) -> str:
+    """The same cell for the world model, whose output is a predicted frame and a ranking of candidates."""
+    same = row["argmin"] == "same"
+    one, two = (row[k].replace(" / ", ", worst ") for k in ("step1 cos mean / min", "rollout step 1 mean / min"))
+    return (f"1 step: cos mean {one}; 2-step rollout: cos mean {two}; "
+            f"energy rel {row['energy rel']}, {'same' if same else '**different**'} action picked {PARITY_MARK}")
+
+
 def measured_cell(m: dict, ftype: str, parity: dict, quant: dict) -> str:
     """One 'measured against the PyTorch reference' cell, from parity.md if the row exists, else quantization.md."""
+    if m.get("world_model"):
+        return ac_cell(read_ac()[ftype])
     rows = parity.get((m["parity_name"], ftype), [])
     if rows:
-        row = min(rows, key=lambda r: float(r.get("cos mean", "1") or 1))
+        # the worst sample; f32 rows all tie at a mean of 1.000000, so the worst token decides there
+        row = min(rows, key=lambda r: (float(r["cos mean"]), float(r["cos min"])))
         bits = [f"cos mean {row['cos mean']}"]
         if row.get("cos med"):
             bits.append(f"median {row['cos med']}")
@@ -635,11 +665,17 @@ def measured_cell(m: dict, ftype: str, parity: dict, quant: dict) -> str:
 PARITY_MARK = "ᵖ"
 QUANT_MARK = "ᵈ"
 FOOT = (
-    f"<sub>{PARITY_MARK} `tests/test-parity` on the CPU backend, stored reference input, 32 threads, worst sample "
+    f"<sub>{PARITY_MARK} `tests/test-parity` on the CPU backend, stored reference input, worst sample "
     f"— [docs/parity.md]({SITE}/parity/). {QUANT_MARK} `scripts/parity/gguf_dequant_selftest.py`: the dequantized weights "
     f"through the numpy reference graph at f32 activations, so the figure is the weight error alone — "
     f"[docs/quantization.md]({SITE}/quantization/). `cos mean` is the mean per-token cosine of "
     f"`last_hidden_state`, `worst` its single worst token.</sub>"
+)
+AC_FOOT = (
+    f"<sub>{PARITY_MARK} `tests/test-predictor --ac` on the CPU backend, against Meta's own world-model outputs — "
+    f"[docs/parity.md]({SITE}/parity/). The cosines are per predicted token: after one predictor call, and after the "
+    f"second step of a 4-candidate rollout. `energy rel` is the relative error of the L1 planning energies, and the "
+    f"action is the candidate they rank first.</sub>"
 )
 
 
@@ -831,7 +867,7 @@ def render_card(m: dict, ctx: dict) -> str:
             tier += ", **below the bar**"
         out.append(f"| `{fn}` | {mib(sizes[d])} | `{shas[d][:16]}` | {tier} | "
                    f"{measured_cell(m, d, ctx['parity'], ctx['quant'])} |")
-    out += ["", FOOT, ""]
+    out += ["", AC_FOOT if m.get("world_model") else FOOT, ""]
     out += [
         "**Tiers.** `exact` — reproduces the PyTorch reference to the printed precision on the CPU. `parity` —",
         "passes its family's `test-parity` thresholds. `advisory` — below 8 bits per weight, which is not a parity",
