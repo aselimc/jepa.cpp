@@ -56,7 +56,18 @@ numbers apply to them.
 
 ## A shared library for FFI
 
-The Python package builds one self-contained shared library with ggml inside it, which any FFI can load:
+`-DJEPA_SHARED=ON` builds `libjepa.so` instead of `libjepa.a`. It exports the functions of `jepa.h` and
+none of its internals, and links the ggml libraries that are installed next to it:
+
+```bash
+cmake --preset library -DJEPA_SHARED=ON -DCMAKE_INSTALL_PREFIX=/opt/jepa
+cmake --build --preset library
+cmake --install build-library
+```
+
+`find_package(jepa)` works the same way with it, and a C executable needs no `LINKER_LANGUAGE`.
+
+The Python package builds a single self-contained library with ggml inside it, which any FFI can load too:
 
 ```bash
 pip install cpp_jepa

@@ -56,6 +56,20 @@ jobs:
           cmake --build "$RUNNER_TEMP/consumer"
           "$RUNNER_TEMP/consumer/consumer"
 
+      # The same as a shared library, which must export the C API and no internal symbol.
+      - name: shared library
+        run: |
+          cmake -S . -B build-shared -DCMAKE_BUILD_TYPE=Release -DJEPA_SHARED=ON \
+                -DJEPA_BUILD_TOOLS=OFF -DJEPA_BUILD_TESTS=OFF
+          cmake --build build-shared -j "$(nproc)"
+          nm -DC --defined-only build-shared/libjepa.so | awk '$2 == "T"' > exported.txt
+          if grep -vE ' T jepa_[a-z0-9_]+$' exported.txt; then exit 1; fi
+          test "$(wc -l < exported.txt)" -eq "$(grep -c '^JEPA_API ' include/jepa.h)"
+          cmake --install build-shared --prefix "$RUNNER_TEMP/shared"
+          cmake -S tests/consumer -B "$RUNNER_TEMP/consumer-shared" -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/shared"
+          cmake --build "$RUNNER_TEMP/consumer-shared"
+          "$RUNNER_TEMP/consumer-shared/consumer"
+
       - name: stage the tools
         run: |
           mkdir -p dist

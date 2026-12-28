@@ -13,15 +13,16 @@ across releases.
 - **ROS 2 packages** under `ros2/`, optional: `jepa_ros` publishes image features and offers the H-JEPA planner as a service that
   returns proposed actions, `jepa_msgs` holds the interfaces ([docs/ros2.md](docs/ros2.md)). `jepa_demo` solves simulated tasks with the planner (a robot arm
   and a walking robot in MuJoCo), with scripts that repeat the measurement and record videos.
+- `-DJEPA_SHARED=ON` builds a shared libjepa that exports the functions of `jepa.h`, marked `JEPA_API`, and none of its internals.
 
 ### Changed
 
 - The Linux and macOS wheels are published independently, and the `wheels` workflow can publish an existing tag by hand.
-
-### Changed
-
 - `src/` has one directory per layer (`core`, `loader`, `graph`, `image`, `models`, `planning`) instead of ten files around one
   internal header; [docs/architecture.md](docs/architecture.md) has the map. Outputs are bit-identical on a CPU.
+- `include/jepa.h` is ordered by topic (library, devices, model, context, preprocessing, encoder, one section per predictor) with the
+  conventions stated once at the top. No name, signature or value changed.
+- libjepa keeps its copy of stb_image to itself, so a program with its own can link `libjepa.a`.
 - Every refusal over `$JEPA_MAX_GRAPH_MIB` has the same wording: the entry point, what was asked for, the estimate and the limit.
 
 ### Fixed

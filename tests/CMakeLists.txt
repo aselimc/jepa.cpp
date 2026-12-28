@@ -164,7 +164,7 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/test-batch.cpp)
 endif()
 if(EXISTS ${PROJECT_SOURCE_DIR}/tests/test-ops.cpp)
   add_executable(test-ops test-ops.cpp)
-  target_link_libraries(test-ops PRIVATE jepa)
+  target_link_libraries(test-ops PRIVATE jepa_internal)
   target_include_directories(test-ops PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/third_party)
   # --budget-model needs a block-causal video file to check the video path's $JEPA_MAX_GRAPH_MIB
   # guard on; without one the rope3d and mask cases still run.
@@ -180,7 +180,7 @@ endif()
 # backend or no GPU is present, so it costs a CPU-only checkout nothing.
 if(EXISTS ${PROJECT_SOURCE_DIR}/tests/test-backend.cpp)
   add_executable(test-backend test-backend.cpp)
-  target_link_libraries(test-backend PRIVATE jepa)
+  target_link_libraries(test-backend PRIVATE jepa_internal)
   target_include_directories(test-backend PRIVATE ${PROJECT_SOURCE_DIR}/src)
   if(EXISTS ${PROJECT_SOURCE_DIR}/models/gguf/lejepa-vits16-pretrain-in1k-f16.gguf)
     add_test(NAME backend COMMAND test-backend

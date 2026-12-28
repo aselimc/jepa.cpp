@@ -25,7 +25,7 @@ FUNC_RE = re.compile(r"\b(jepa_\w+)\s*\(")
 
 def split_sections(text: str) -> list[tuple[str, list[str]]]:
     """Return (title, lines) per banner-comment section; a leading unnamed section collects the rest."""
-    sections: list[tuple[str, list[str]]] = [("Types and handles", [])]
+    sections: list[tuple[str, list[str]]] = [("Conventions and types", [])]
     for line in text.splitlines():
         m = SECTION_RE.match(line.rstrip())
         if m and m.group(1):
@@ -33,6 +33,26 @@ def split_sections(text: str) -> list[tuple[str, list[str]]]:
             continue
         sections[-1][1].append(line)
     return sections
+
+
+# the block that defines JEPA_API, and the comment above it
+EXPORT_BLOCK_RE = re.compile(r"(?:^//[^\n]*\n)*^#ifndef JEPA_API\n.*?^#endif  // JEPA_API\n", re.M | re.S)
+
+
+def strip_export_macro(text: str) -> str:
+    """Remove JEPA_API, which says nothing about a call, and re-align the lines it had pushed right."""
+    out: list[str] = []
+    in_declaration = False
+    for ln in EXPORT_BLOCK_RE.sub("", text).splitlines():
+        if ln.startswith("JEPA_API "):
+            ln = ln[len("JEPA_API ") :]
+            in_declaration = True
+        elif in_declaration:
+            ln = ln[len("JEPA_API ") :]
+        if in_declaration and ln.split("//")[0].rstrip().endswith(";"):
+            in_declaration = False
+        out.append(ln)
+    return "\n".join(out)
 
 
 def tidy(lines: list[str]) -> str:
@@ -62,7 +82,7 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="verify docs/api.md is up to date")
     args = ap.parse_args()
 
-    text = HEADER.read_text()
+    text = strip_export_macro(HEADER.read_text())
     sections = split_sections(text)
 
     funcs = sorted(set(FUNC_RE.findall(text)))

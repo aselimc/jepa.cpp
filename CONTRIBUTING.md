@@ -26,7 +26,7 @@ Before opening a pull request that touches
 ## Rules the project holds itself to
 
 - **The C API and the GGUF schema are append-only** within a minor version; [docs/releases.md](docs/releases.md)
-  says what is promised. New functions go at the end of `include/jepa.h`.
+  says what is promised. A new function goes into its section of `include/jepa.h`, marked `JEPA_API`.
 - **A loader accepts nothing it cannot run.** A file that passes `jepa_model_load` must not be able to
   trip an assertion later. Every new metadata key gets a check in `src/loader/` and a forged
   bad file in `tests/test-errors.cpp`.
@@ -41,8 +41,10 @@ A new checkpoint of a known family is a converter run and needs no C++. For a ne
 
 1. `scripts/jepa_convert/<family>.py`: map every source tensor, or skip it explicitly. An unmapped
    tensor is an error. Record the licence and the source URL.
-2. Metadata keys: document them in [docs/gguf-schema.md](docs/gguf-schema.md) and check them in the loader.
-3. The graph: reuse `jepa_build_block` where the architecture allows.
+2. Metadata keys: document them in [docs/gguf-schema.md](docs/gguf-schema.md) and check them in the loader:
+   a row in the tables of `src/loader/read-hparams.cpp`, the tensor shapes in `src/loader/validate.cpp`.
+3. The engine: a row in `src/core/family.cpp`, and a graph under `src/models/` that reuses `jepa_build_block`
+   where the architecture allows.
 4. `scripts/parity/dump_reference.py`: a golden dump from the authors' own code.
 5. A row in the family matrix, the licence table and [docs/papers.md](docs/papers.md).
 

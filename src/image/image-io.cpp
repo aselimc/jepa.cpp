@@ -1,4 +1,6 @@
-// Image files, decoded by stb_image.
+// Image files, decoded by stb_image. Its functions are static here: a program that links libjepa.a may
+// have an stb_image of its own.
+#define STB_IMAGE_STATIC
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_HDR
 #define STBI_NO_LINEAR
