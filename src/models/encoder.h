@@ -60,8 +60,8 @@ void jepa_block_causal_mask_f16(int gt, int gh, int gw, int n_prefix, std::vecto
 
 // What every block of the encoder (and of the attentive-pool head) is built with.
 jepa_block_opts jepa_encoder_block_opts(const jepa_context * ctx);
-// Estimated activation bytes of a graph over `n` items of `n_tokens` tokens.
-size_t jepa_encoder_graph_bytes(const jepa_model * m, int64_t n, int64_t n_tokens);
+// jepa_activation_bytes of a graph over `n` items of `n_tokens` tokens.
+double jepa_encoder_graph_bytes(const jepa_model * m, int64_t n, int64_t n_tokens);
 
 // jepa_encode for one family of encoders; the input has been checked. 0 on success.
 int jepa_encode_image(jepa_context * ctx, const jepa_input * in, jepa_output * out);

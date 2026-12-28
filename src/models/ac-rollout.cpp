@@ -40,15 +40,9 @@ static int ac_rollout(jepa_context * ctx, ggml_tensor * seed_dev, const float * 
         return -1;
     }
     // Only the per-candidate tail is replicated, so this is the buffer that scales with n_cand.
-    const size_t budget = ctx->max_graph_bytes ? ctx->max_graph_bytes : JEPA_DEFAULT_MAX_GRAPH_BYTES;
     const double tail_bytes = (double) n_cand * (horizon - 1) * HW * enc_dim * sizeof(float);
-    if (tail_bytes >= (double) budget) {
-        jepa_log("jepa: %s: %d candidates x %d predicted frames x %lld tokens need %.1f MiB "
-                 "for the rollout buffer alone, over the %.1f MiB limit ($JEPA_MAX_GRAPH_MIB)\n",
-                 fn, n_cand, horizon - 1, (long long) HW, tail_bytes / (1024.0 * 1024.0),
-                 (double) budget / (1024.0 * 1024.0));
-        return -1;
-    }
+    if (!jepa_fits_budget(ctx, fn, tail_bytes, "a rollout buffer of %d candidates x %d predicted frames x %lld tokens",
+                          n_cand, horizon - 1, (long long) HW)) return -1;
 
     const int64_t per_frame = HW * enc_dim;
     const int64_t n_tail_max = horizon - 1;          // predicted frames the last step conditions on
@@ -216,13 +210,8 @@ extern "C" jepa_ac_context * jepa_ac_context_new(jepa_context * ctx, const float
         return nullptr;
     }
     const double bytes = (double) cap * HW * D * sizeof(float);
-    const size_t budget = ctx->max_graph_bytes ? ctx->max_graph_bytes : JEPA_DEFAULT_MAX_GRAPH_BYTES;
-    if (bytes >= (double) budget) {
-        jepa_log("jepa: jepa_ac_context_new: %d frame slots of %lld tokens need %.1f MiB on the device, "
-                 "over the %.1f MiB limit ($JEPA_MAX_GRAPH_MIB)\n", cap, (long long) HW,
-                 bytes / (1024.0 * 1024.0), (double) budget / (1024.0 * 1024.0));
-        return nullptr;
-    }
+    if (!jepa_fits_budget(ctx, "jepa_ac_context_new", bytes,
+                          "a cached context of %d frame slots x %lld tokens", cap, (long long) HW)) return nullptr;
 
     auto h = std::make_unique<jepa_ac_context>();
     h->owner = ctx;

@@ -1,8 +1,11 @@
 #include "core/context.h"
 #include "core/api-guard.h"
+#include "core/family.h"
 #include "core/log.h"
 #include "ggml-cpu.h"
 
+#include <cstdarg>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <thread>
@@ -14,47 +17,6 @@ jepa_context_params jepa_context_default_params(void) {
     p.verbose = false;
     p.flash_kv = JEPA_KV_AUTO;
     return p;
-}
-
-// Whether a GPU context built for `fam` marks every mul_mat GGML_PREC_F32 by default.
-//
-// Two measurements decide each family, both on docs/performance.md ("Accumulation precision on a
-// GPU") and both from committed artifacts. First, the family's GPU parity tier with f16
-// accumulation: `tests/results/gpu-prec.json` runs test-parity over every fixture sample of every
-// dtype at both settings, and the tiers themselves are unchanged. Second, the speed: f16
-// accumulation is a win only where the GEMM is small enough for cuBLAS's F32-output conversion to
-// matter, and a loss on long sequences.
-//
-// Only f16 weights are affected at all. A quantized file takes mmq, which never reaches cuBLAS, and
-// ggml's "F32" path is TF32 by way of CUBLAS_GEMM_DEFAULT_TENSOR_OP and cannot be made strict from
-// here; the flash-attention accumulator is set separately and is always GGML_PREC_F32.
-//
-//   ijepa     f32 — f16 accumulation FAILS the image f16 tier (worst token 0.8938 against the 0.90
-//                   bar, rel_max 0.2021 against 0.15, on coco_000000039769), for the largest
-//                   speed-up in the table: 15.88 -> 8.92 ms. The gate wins.
-//   vjepa2    f32 — FAILS the video f16 tier (token-map mean 0.9887 against 0.99, rel_max 0.6953
-//                   against 0.5, on bowling). Covers ViT-L, the SSv2 classifier, ViT-g and the
-//                   2-AC encoder; 47.54 -> 38.42 ms at 2048 tokens if it had passed.
-//   vjepa2_1  f32 — passes every tier, but only its 576-token image shape is faster (4.55 -> 3.53
-//                   ms); its 4 608- and 18 432-token clips lose 2-4 %, and clips are the shapes
-//                   this family exists for. $JEPA_GPU_PREC=f16 is there for the image case.
-//   lewm      f32 — passes every tier with no time to gain: f16 accumulation measures consistently
-//                   slower at this size, 0.878-0.881 ms against 0.850-0.853 over four alternating
-//                   launches of each, on a 257-token encode that is launch-bound anyway.
-//   hfvit     f16 — passes every tier with room (token map 0.999994 -> 0.999988 mean, rel_max
-//                   5.8e-03 -> 6.3e-03) and gains 1.11x (1.132 -> 1.018 ms).
-//   levjepa   f16 — passes every tier with room (rel_max 4.1e-03 -> 1.6e-02 against a 0.62 bar)
-//                   and gains 1.06x (89.85 -> 84.72 ms at 3 137 tokens).
-//   vjepa     f32 — no released weights and no fixtures, so nothing is measured: it keeps the
-//                   conservative setting.
-bool jepa_gpu_prec_f32_default(jepa_family_id fam) {
-    switch (fam) {
-        case JEPA_FAMILY_HFVIT:
-        case JEPA_FAMILY_LEVJEPA:
-            return false;
-        default:
-            return true;
-    }
 }
 
 jepa_context * jepa_context_new(jepa_model * model, jepa_context_params params) try {
@@ -91,7 +53,7 @@ jepa_context * jepa_context_new(jepa_model * model, jepa_context_params params) 
     // GGML_PREC_F32 mul_mat: a GPU default decided per family, off on the CPU where it means
     // nothing. $JEPA_GPU_PREC selects either value explicitly; docs/architecture.md "Attention and
     // precision" and docs/performance.md "Accumulation precision on a GPU" carry the measurements.
-    ctx->prec_f32 = ctx->is_gpu && jepa_gpu_prec_f32_default(model->hp.family);
+    ctx->prec_f32 = ctx->is_gpu && jepa_family_of(model->hp.family).gpu_prec_f32;
     if (const char * s = getenv("JEPA_GPU_PREC")) {
         if (strcmp(s, "f16") == 0)      ctx->prec_f32 = false;
         else if (strcmp(s, "f32") == 0) ctx->prec_f32 = true;
@@ -126,3 +88,21 @@ void jepa_context_free(jepa_context * ctx) { delete ctx; }
 
 int    jepa_context_n_threads(const jepa_context * ctx)       { return ctx ? ctx->n_threads : 0; }
 double jepa_context_last_compute_ms(const jepa_context * ctx) { return ctx ? ctx->last_compute_ms : 0.0; }
+
+double jepa_activation_bytes(double n_rows, int64_t width, int64_t ffn_dim) {
+    return n_rows * (3.0 * (double) width + (double) ffn_dim + 8.0 * (double) width) * sizeof(float);
+}
+
+bool jepa_fits_budget(const jepa_context * ctx, const char * fn, double bytes, const char * fmt, ...) {
+    const double budget = (double) jepa_graph_budget(ctx);
+    if (bytes <= budget) return true;
+    char what[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(what, sizeof(what), fmt, ap);
+    va_end(ap);
+    const double mib = 1024.0 * 1024.0;
+    jepa_log("jepa: %s: %s needs about %.1f MiB, over the %.1f MiB limit — raise $JEPA_MAX_GRAPH_MIB "
+             "or ask for less at once\n", fn, what, bytes / mib, budget / mib);
+    return false;
+}

@@ -37,8 +37,8 @@ set(GGML_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
 set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE ${JEPA_NATIVE} CACHE BOOL "" FORCE)
 if(JEPA_CUDA)
-  # GGML_NATIVE=ON resolves CMAKE_CUDA_ARCHITECTURES to `native` (the architecture of the card it finds), which is right
-  # for a from-source build and wrong for a distributed binary — pass an explicit
+  # GGML_NATIVE=ON resolves CMAKE_CUDA_ARCHITECTURES to `native`, the architecture of the card it
+  # finds: right for a from-source build and wrong for a distributed binary. Pass an explicit
   # -DCMAKE_CUDA_ARCHITECTURES=89-real;80-virtual for one of those.
   set(GGML_CUDA ON CACHE BOOL "" FORCE)
 endif()
@@ -77,13 +77,16 @@ set(JEPA_PLANNER_SOURCES
 add_library(jepa STATIC
   src/core/context.cpp
   src/core/device.cpp
+  src/core/family.cpp
   src/core/hparams.cpp
   src/core/library.cpp
   src/core/log.cpp
   src/core/model.cpp
   src/core/output.cpp
+  src/loader/gguf-reader.cpp
   src/loader/load.cpp
   src/loader/read-hparams.cpp
+  src/loader/validate.cpp
   src/graph/attention.cpp
   src/graph/builders.cpp
   src/graph/exec.cpp

@@ -51,15 +51,10 @@ static const jepa_hjepa_level * check_level(const jepa_context * ctx, int level,
     return lv;
 }
 
-// Refuse a call whose buffers alone pass the graph budget ($JEPA_MAX_GRAPH_MIB): every graph here
-// is linear in its row count, so the row buffers are the bound.
+// Every graph here is linear in its row count, so the row buffers are what the graph budget bounds.
 static bool rows_fit(const jepa_context * ctx, const char * fn, int64_t n_rows, int64_t width) {
-    const size_t budget = ctx->max_graph_bytes ? ctx->max_graph_bytes : JEPA_DEFAULT_MAX_GRAPH_BYTES;
-    const double need = (double) n_rows * (double) width * sizeof(float);
-    if (need < (double) budget) return true;
-    jepa_log("jepa: %s: %lld rows of %lld floats need %.1f MiB, over the %.1f MiB limit ($JEPA_MAX_GRAPH_MIB)\n",
-             fn, (long long) n_rows, (long long) width, need / (1024.0 * 1024.0), (double) budget / (1024.0 * 1024.0));
-    return false;
+    return jepa_fits_budget(ctx, fn, (double) n_rows * (double) width * sizeof(float),
+                            "a buffer of %lld rows x %lld floats", (long long) n_rows, (long long) width);
 }
 
 // Allocate and run the graph ending in `y` after uploading `n_in` inputs; copy y out as rows of y->ne[0].

@@ -67,19 +67,19 @@ static ggml_tensor * jepa_build_lewm(jepa_context * ctx, ggml_tensor * emb, ggml
 // ---------------------------------------------------------------------------------------------
 static bool lewm_check(const jepa_context * ctx) {
     const jepa_model * m = ctx->model;
-    if (!m->hp.pred.present || m->hp.pred.kind != "lewm") {
+    if (m->hp.pred.kind != JEPA_PRED_LEWM) {
         jepa_log("jepa: jepa_lewm_predict: '%s' has no LeWM predictor (jepa.pred.kind = '%s')\n",
-                 m->hp.name.c_str(), m->hp.pred.kind.c_str());
+                 m->hp.name.c_str(), m->hp.pred.kind_str.c_str());
         return false;
     }
     return true;
 }
 
 extern "C" int jepa_lewm_n_frames(const jepa_model * model) {
-    return model && model->hp.pred.present ? model->hp.pred.n_frames : 0;
+    return model && model->hp.pred.present() ? model->hp.pred.n_frames : 0;
 }
 extern "C" int jepa_lewm_action_dim(const jepa_model * model) {
-    return model && model->hp.pred.present ? model->hp.pred.action_dim : 0;
+    return model && model->hp.pred.present() ? model->hp.pred.action_dim : 0;
 }
 
 extern "C" int jepa_lewm_predict(jepa_context * ctx, const float * embs, const float * actions,
@@ -94,17 +94,9 @@ extern "C" int jepa_lewm_predict(jepa_context * ctx, const float * embs, const f
                  n_frames, p.n_frames);
         return -1;
     }
-    // The causal mask is the one T^2 term here; the rest is linear. Same ceiling as everywhere else.
-    {
-        const size_t budget = ctx->max_graph_bytes ? ctx->max_graph_bytes : JEPA_DEFAULT_MAX_GRAPH_BYTES;
-        const double need = 2.0 * 2.0 * (double) T * (double) T + (double) T * (D + A) * sizeof(float);
-        if (need >= (double) budget) {
-            jepa_log("jepa: jepa_lewm_predict: %d frames need about %.1f MiB of graph memory, over the "
-                     "%.1f MiB limit ($JEPA_MAX_GRAPH_MIB)\n", n_frames, need / (1024.0 * 1024.0),
-                     (double) budget / (1024.0 * 1024.0));
-            return -1;
-        }
-    }
+    // The causal mask is the one T^2 term here; the rest is linear.
+    const double need = 2.0 * 2.0 * (double) T * (double) T + (double) T * (D + A) * sizeof(float);
+    if (!jepa_fits_budget(ctx, "jepa_lewm_predict", need, "a graph over %d frames", n_frames)) return -1;
 
     jepa_graph_begin(ctx, (size_t) p.n_layer * 64 + 128);
     ggml_context * g = ctx->ctx_g.get();
@@ -149,18 +141,9 @@ extern "C" int jepa_lewm_rollout(jepa_context * ctx, const float * embs, int n_s
     const int64_t D = p.embed_dim, A = p.action_dim;
     const int win = p.n_frames > 0 ? p.n_frames : 1;
 
-    // `n_seed + n_steps` in int overflows before the cast, so the sum is taken in int64 and the
-    // buffer it sizes is checked against SIZE_MAX before it is asked for.
-    const int64_t n_seq = (int64_t) n_seed + n_steps;
-    const size_t budget = ctx->max_graph_bytes ? ctx->max_graph_bytes : JEPA_DEFAULT_MAX_GRAPH_BYTES;
-    if ((double) n_seq * (double) D * sizeof(float) >= (double) budget) {
-        jepa_log("jepa: jepa_lewm_rollout: %d seed + %d step frames of %lld need %.1f MiB for the "
-                 "sequence buffer alone, over the %.1f MiB limit ($JEPA_MAX_GRAPH_MIB)\n",
-                 n_seed, n_steps, (long long) D,
-                 (double) n_seq * (double) D * sizeof(float) / (1024.0 * 1024.0),
-                 (double) budget / (1024.0 * 1024.0));
-        return -1;
-    }
+    const int64_t n_seq = (int64_t) n_seed + n_steps;   // the sum overflows an int
+    if (!jepa_fits_budget(ctx, "jepa_lewm_rollout", (double) n_seq * (double) D * sizeof(float),
+                          "a sequence of %d seed + %d step frames", n_seed, n_steps)) return -1;
     // Growing frame sequence: the seeds, then one predicted embedding per step.
     std::vector<float> seq((size_t) n_seq * D);
     memcpy(seq.data(), embs, (size_t) n_seed * D * sizeof(float));

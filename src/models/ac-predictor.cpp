@@ -47,9 +47,9 @@
 
 bool jepa_ac_check(const jepa_context * ctx, const char * fn) {
     const jepa_model * m = ctx->model;
-    if (!m->hp.pred.present || m->hp.pred.kind != "ac") {
+    if (m->hp.pred.kind != JEPA_PRED_AC) {
         jepa_log("jepa: %s: '%s' has no action-conditioned predictor (jepa.pred.kind = '%s')\n",
-                 fn, m->hp.name.c_str(), m->hp.pred.kind.c_str());
+                 fn, m->hp.name.c_str(), m->hp.pred.kind_str.c_str());
         return false;
     }
     return true;
@@ -158,24 +158,27 @@ ggml_tensor * jepa_build_ac(jepa_context * ctx, ggml_tensor * shared, ggml_tenso
 // ---------------------------------------------------------------------------------------------
 // introspection
 // ---------------------------------------------------------------------------------------------
+// Without an AC predictor these are 0 / false.
+static bool has_ac(const jepa_model * m) { return m && m->hp.pred.kind == JEPA_PRED_AC; }
+
 extern "C" int jepa_ac_tokens_per_frame(const jepa_model * model) {
-    if (!model || !model->hp.pred.present || model->hp.pred.kind != "ac") return 0;
+    if (!has_ac(model)) return 0;
     return model->hp.pred.grid_size * model->hp.pred.grid_size;
 }
 extern "C" int jepa_ac_action_dim(const jepa_model * model) {
-    if (!model || !model->hp.pred.present || model->hp.pred.kind != "ac") return 0;
+    if (!has_ac(model)) return 0;
     return model->hp.pred.action_dim;
 }
 extern "C" int jepa_ac_state_dim(const jepa_model * model) {
-    if (!model || !model->hp.pred.present || model->hp.pred.kind != "ac") return 0;
+    if (!has_ac(model)) return 0;
     return model->hp.pred.state_dim;
 }
 extern "C" int jepa_ac_max_frames(const jepa_model * model) {
-    if (!model || !model->hp.pred.present || model->hp.pred.kind != "ac") return 0;
+    if (!has_ac(model)) return 0;
     return model->hp.pred.n_frames;
 }
 extern "C" bool jepa_ac_normalize_reps(const jepa_model * model) {
-    if (!model || !model->hp.pred.present || model->hp.pred.kind != "ac") return false;
+    if (!has_ac(model)) return false;
     return model->hp.pred.normalize_reps;
 }
 
@@ -216,22 +219,9 @@ int jepa_ac_predict_split(jepa_context * ctx, ggml_tensor * shared_dev, const fl
         return -1;
     }
     const int64_t N = T * (K + HW);
-    // Everything below is the caller's arithmetic, so it is checked against the same
-    // $JEPA_MAX_GRAPH_MIB ceiling jepa_encode and jepa_predict apply. The mask is the one N^2 term.
-    {
-        const double per_row = 3.0 * Dp + (double) p.ffn_dim + 8.0 * Dp;
-        const double need = (double) N * (double) B * per_row * sizeof(float)
-                          + 2.0 * (double) N * (double) N;    // the F16 mask
-        const size_t budget = ctx->max_graph_bytes ? ctx->max_graph_bytes : JEPA_DEFAULT_MAX_GRAPH_BYTES;
-        if (need >= (double) budget) {
-            jepa_log("jepa: jepa_ac_predict: %lld frames x %lld candidates is %lld rows and needs about "
-                     "%.1f MiB of graph memory, over the %.1f MiB limit — raise $JEPA_MAX_GRAPH_MIB, "
-                     "shorten the context or score fewer candidates per call\n",
-                     (long long) T, (long long) B, (long long) N, need / (1024.0 * 1024.0),
-                     (double) budget / (1024.0 * 1024.0));
-            return -1;
-        }
-    }
+    const double need = jepa_activation_bytes((double) N * (double) B, Dp, p.ffn_dim) + 2.0 * (double) N * (double) N;   // + the F16 mask
+    if (!jepa_fits_budget(ctx, "jepa_ac_predict", need, "a graph over %lld frames x %lld candidates",
+                          (long long) T, (long long) B)) return -1;
     if (!ctx->params.use_flash_attn || !jepa_gpu_flash_ok(ctx, p.head_dim_eff())) {
         if (!jepa_gpu_naive_attn_fits(ctx, N * B, p.n_head, "the AC predictor")) return -1;
     }

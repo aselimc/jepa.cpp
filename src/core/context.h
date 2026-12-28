@@ -42,7 +42,22 @@ struct jepa_context {
 // Hard ceiling on the estimated activation bytes of one encoder graph ($JEPA_MAX_GRAPH_MIB).
 #define JEPA_DEFAULT_MAX_GRAPH_BYTES ((size_t) 8 << 30)
 
-// The per-family GPU default for the flag above, applied by jepa_context_new before
-// $JEPA_GPU_PREC and jepa_context_set_mul_mat_prec_f32() get their say. Every family's verdict is
-// a parity measurement and a timing measurement; the table is in jepa.cpp next to the definition.
-bool jepa_gpu_prec_f32_default(jepa_family_id fam);
+// The graph-memory ceiling of this context in bytes ($JEPA_MAX_GRAPH_MIB).
+inline size_t jepa_graph_budget(const jepa_context * ctx) {
+    return ctx->max_graph_bytes ? ctx->max_graph_bytes : JEPA_DEFAULT_MAX_GRAPH_BYTES;
+}
+
+// Rough peak of the ggml activation arena for a transformer over `n_rows` tokens: the fused qkv (3D
+// wide), the FFN hidden and a handful of D-wide residuals and norms alive at the same time, all F32.
+// It is a deliberate *ceiling* — the real arena reuses blocks, so measured peak RSS grows by ~3.0 MiB
+// per LeJEPA image against the 4.3 MiB predicted here, and ~11.5 MiB per I-JEPA ViT-H image against
+// 18.8 MiB. That is all a "this request is absurd" guard needs.
+double jepa_activation_bytes(double n_rows, int64_t width, int64_t ffn_dim);
+
+// Refuse a request of `bytes` over that ceiling, in the name of the entry point `fn`; the printf-style
+// rest says what was asked for. Every size here is the caller's arithmetic, done in double so that it
+// cannot wrap, and nothing else stands between it and the allocator.
+#if defined(__GNUC__)
+__attribute__((format(printf, 4, 5)))
+#endif
+bool jepa_fits_budget(const jepa_context * ctx, const char * fn, double bytes, const char * fmt, ...);

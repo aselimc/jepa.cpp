@@ -2,18 +2,6 @@
 #include "core/log.h"
 #include "ggml.h"
 
-jepa_family_id jepa_family_from_string(const std::string & s) {
-    if (s == "ijepa")    return JEPA_FAMILY_IJEPA;
-    if (s == "vjepa")    return JEPA_FAMILY_VJEPA;
-    if (s == "vjepa2")   return JEPA_FAMILY_VJEPA2;
-    if (s == "vjepa2_1") return JEPA_FAMILY_VJEPA2_1;
-    if (s == "levjepa")  return JEPA_FAMILY_LEVJEPA;
-    if (s == "hfvit")    return JEPA_FAMILY_HFVIT;
-    if (s == "lewm")     return JEPA_FAMILY_LEWM;
-    if (s == "hjepa")    return JEPA_FAMILY_HJEPA;
-    return JEPA_FAMILY_UNKNOWN;
-}
-
 // An unknown activation used to abort(). It is metadata from an untrusted file, so it is now a
 // load failure like any other: *ok is cleared and the caller returns nullptr with the message below.
 jepa_act_id jepa_act_from_string(const std::string & s, bool * ok) {
@@ -34,6 +22,14 @@ const char * jepa_act_name(jepa_act_id a) {
         case JEPA_ACT_RELU:      return "relu";
     }
     return "?";
+}
+
+jepa_pred_kind jepa_pred_kind_from_string(const std::string & s) {
+    if (s.empty() || s == "none") return JEPA_PRED_NONE;
+    if (s == "masked") return JEPA_PRED_MASKED;
+    if (s == "ac")     return JEPA_PRED_AC;
+    if (s == "lewm")   return JEPA_PRED_LEWM;
+    return JEPA_PRED_UNSUPPORTED;
 }
 
 jepa_pos_id jepa_pos_from_string(const std::string & s) {

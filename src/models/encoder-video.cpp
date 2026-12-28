@@ -174,16 +174,14 @@ static size_t video_graph_nodes(const jepa_model * m) {
     return (size_t) m->hp.enc.n_layer * 96 + 256;
 }
 
-// Rough peak of one video encoder graph: the per-token activations of encoder_graph_bytes (video
+// Rough peak of one video encoder graph: the per-token activations of an image graph (video
 // never batches, so always one item) plus, for a block-causal file, the R x R F16 attention mask
 // counted twice -- the host buffer and the graph input it is uploaded to are alive at the same
 // time. Everything else here is linear in R; the mask is not, and at 64 frames it is the larger
 // half of the total.
-static size_t video_graph_bytes(const jepa_model * m, int64_t n_rows, bool block_causal) {
-    const size_t act = jepa_encoder_graph_bytes(m, 1, n_rows);
-    if (!block_causal) return act;
-    const double mask = 2.0 * 2.0 * (double) n_rows * (double) n_rows;   // host + device, 2 B/entry
-    return mask >= (double) (SIZE_MAX - act) ? SIZE_MAX : act + (size_t) mask;
+static double video_graph_bytes(const jepa_model * m, int64_t n_rows, bool block_causal) {
+    const double mask = block_causal ? 2.0 * 2.0 * (double) n_rows * (double) n_rows : 0;   // host + device, 2 B/entry
+    return jepa_encoder_graph_bytes(m, 1, n_rows) + mask;
 }
 
 int jepa_encode_video(jepa_context * ctx, const jepa_input * in, jepa_output * out, bool hier) {
@@ -215,18 +213,10 @@ int jepa_encode_video(jepa_context * ctx, const jepa_input * in, jepa_output * o
     // long enough to be a mistake should say so rather than allocate. There is no batch to shrink
     // here, so an over-budget clip is a refusal.
     const double mib = 1024.0 * 1024.0;
-    const size_t budget = ctx->max_graph_bytes ? ctx->max_graph_bytes : JEPA_DEFAULT_MAX_GRAPH_BYTES;
     // the hierarchical output keeps its levels and their running concatenation alive to the end
-    const size_t need = video_graph_bytes(m, R, e.block_causal()) +
-                        (hier ? (size_t) (2 * R * D) * sizeof(float) : 0);
-    if (need > budget) {
-        jepa_log("jepa: one %lld-row clip of '%s' needs about %.1f MiB of graph memory%s, over the "
-                 "%.1f MiB limit — raise $JEPA_MAX_GRAPH_MIB or feed a shorter or smaller clip\n",
-                 (long long) R, m->hp.name.c_str(), (double) need / mib,
-                 e.block_causal() ? " (most of it the R x R attention mask, held on the host and on the device)" : "",
-                 (double) budget / mib);
-        return -1;
-    }
+    const double need = video_graph_bytes(m, R, e.block_causal()) + (hier ? 2.0 * (double) R * (double) D * sizeof(float) : 0);
+    if (!jepa_fits_budget(ctx, "jepa_encode", need, "one %lld-row clip of '%s'%s", (long long) R, m->hp.name.c_str(),
+                          e.block_causal() ? " with its R x R attention mask" : "")) return -1;
     if (e.block_causal()) {
         const double mask_mib = 2.0 * (double) R * (double) R / mib;   // one copy
         static std::atomic<bool> warned_mask{false};

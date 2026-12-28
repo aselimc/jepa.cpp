@@ -225,8 +225,8 @@ there is to hide it behind: on one matmul, **−21 % throughput at N = 2048 and 
 to end, **1.78× at I-JEPA's 256 tokens against 0.96× at 18 432**. Quantized weights never reach cuBLAS,
 so for them it costs nothing.
 
-**Which of the two a GPU context picks is decided per family** (`jepa_gpu_prec_f32_default` in
-`src/core/context.cpp`), by two measurements: whether the family still clears its GPU parity tier with f16
+**Which of the two a GPU context picks is decided per family** (`jepa_family::gpu_prec_f32` in
+`src/core/family.cpp`), by two measurements: whether the family still clears its GPU parity tier with f16
 accumulation, and whether f16 accumulation is faster at its shapes.
 `hfvit` and `levjepa` pass and gain, so they accumulate in f16; `ijepa` and `vjepa2` gain the most
 and fail the tier, `lewm` and `vjepa2_1` pass and gain nothing at their shapes, so all four keep
@@ -371,7 +371,7 @@ hostile until it is in range. Nothing is clamped or defaulted silently: an input
 describe a model this engine can run is refused, by name, on `stderr` and in
 [`jepa_error_text()`](api.md).
 
-**What the loader validates.** The metadata and the tensor extents come first, before a byte of
+**What the loader validates.** `src/loader/read-hparams.cpp` checks the metadata, `validate.cpp` the tensors. The metadata and the tensor extents come first, before a byte of
 weight is allocated — that ordering is the point of the extent check, since the weight buffer is
 sized from the header's claims and not from the file's length. The dtype, shape and
 required-tensor checks run once the tensors are resident and before any graph is built:
@@ -386,7 +386,7 @@ required-tensor checks run once the tensors are resident and before any graph is
 | derived invariants | `embed_dim % n_head`; an odd head width on a 3-D RoPE family (it rotates pairs); `rope_interpolate` with no `rope_ref_grid` to rescale from; a masked predictor with no position grid; a LeWM predictor with no `action_dim` or `n_frames`; an **AC** predictor with no `action_dim`, `state_dim`, `n_cond_tokens`, `grid_size` or `n_frames`, or an odd head width (it rotates pairs too) |
 | tensor extent | any tensor whose bytes are not inside the file (a truncated download; the header alone can promise terabytes) |
 | tensor dtype | anything that is not f32, f16, bf16 or a quantized type; and, for the operands the graph adds, multiplies or concatenates — norms, biases, layer scales, CLS and register tokens, position tables, mask tokens, modality vectors — anything that is not f32 |
-| tensor shape | every weight, bias and vector of every encoder, predictor and head block against the hparams; the AC conditioning projections (`pred.action_embed` / `pred.state_embed` against `action_dim` / `state_dim` and the predictor width, since both feed a `ggml_concat`); and every table a metadata count indexes into (`pred.mask_tokens` against `n_mask_tokens`, `pred.pos_embed` against `n_frames`) |
+| tensor shape | a third dimension on any matrix; every weight, bias and vector of every encoder, predictor and head block against the hparams; the AC conditioning projections (`pred.action_embed` / `pred.state_embed` against `action_dim` / `state_dim` and the predictor width, since both feed a `ggml_concat`); and every table a metadata count indexes into (`pred.mask_tokens` against `n_mask_tokens`, `pred.pos_embed` against `n_frames`) |
 | required tensors | a predictor or head the metadata promises and the tensors do not deliver |
 
 **What is refused at call time.** Non-positive or overflowing input shapes; an encoder output header

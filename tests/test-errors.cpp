@@ -322,6 +322,8 @@ static void test_loader() {
     forge(tmp("t9.gguf"), o); load_case("load/f16-operand-in-f32-graph", tmp("t9.gguf"));
     o = forge_opts{}; o.i32_ffn_up = true;
     forge(tmp("t10.gguf"), o); load_case("load/integer-matmul-weight", tmp("t10.gguf"));
+    o = forge_opts{}; o.ffn_up_3d = true;
+    forge(tmp("t18.gguf"), o); load_case("load/3d-matmul-weight", tmp("t18.gguf"));
     o = forge_opts{}; o.n_registers = 4;                // reg_tokens exist but the graph needs a match
     forge(tmp("t5.gguf"), o); load_case("load/registers-vs-pos-table", tmp("t5.gguf"), true);
 

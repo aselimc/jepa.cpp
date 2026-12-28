@@ -9,8 +9,9 @@
 // (missing mandatory key, unknown family).
 bool jepa_hparams_from_gguf(const gguf_context * gg, jepa_hparams & hp);
 
-// Log and refuse an integer outside [lo, hi].
-bool jepa_kv_range(const char * key, int64_t v, int64_t lo, int64_t hi);
+// Whether the encoder, predictor and head tensors of a bound model are all there, with the dtypes and
+// shapes the graph builders rely on. False (and logged) = refuse the file.
+bool jepa_validate_tensors(const jepa_model & m);
 
 // hjepa: fill hj_pred_layers / hj_act_enc_layers and check every lvl.* tensor the graph builders
 // of src/models/hjepa.cpp touch (presence, shape, dtype). False = refuse the file.

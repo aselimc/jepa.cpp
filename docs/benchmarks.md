@@ -444,7 +444,7 @@ The configurations live in `scripts/bench/bench_gpu.grid`, one line per (model, 
 | Host compiler | c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0 |
 | ggml | `36da5713`, **`GGML_LLAMAFILE=ON`** (a host-side path, unused here) |
 | jepa.cpp | `b98cfa1a` |
-| Precision | the accumulation precision the model's family defaults to (`src/core/context.cpp`, `jepa_gpu_prec_f32_default`) unless the row's `prec` column says otherwise; K/V F16 in flash attention for every file but f32 |
+| Precision | the accumulation precision the model's family defaults to (`src/core/family.cpp`, `jepa_family::gpu_prec_f32`) unless the row's `prec` column says otherwise; K/V F16 in flash attention for every file but f32 |
 
 Measurement sessions (one `bench_gpu.sh` invocation each):
 

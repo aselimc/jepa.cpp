@@ -102,7 +102,7 @@ def gpu_series(bench_gpu: dict) -> list[tuple[str, float, float | None, float | 
             R.warn(f"benchmarks-gpu.json: no f16 row for {model} {frames}f")
             continue
         # The row at the family's shipped accumulation precision — f16 for hfvit (LeJEPA) and
-        # levjepa, f32 for the rest (jepa_gpu_prec_f32_default in src/core/context.cpp) — so the panel
+        # levjepa, f32 for the rest (jepa_family::gpu_prec_f32 in src/core/family.cpp) — so the panel
         # shows what a caller gets with no flag; the best session wins where several were measured.
         prec = "f16" if rows[0]["family"] in ("hfvit", "levjepa") else "f32"
         at_default = [r for r in rows if r.get("gpu_prec") == prec] or rows

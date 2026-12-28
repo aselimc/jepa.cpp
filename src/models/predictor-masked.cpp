@@ -154,21 +154,8 @@ static int predict_masked(jepa_context * ctx, const jepa_output * enc,
         jepa_log("jepa: jepa_predict: the encoder output holds %lld rows\n", (long long) enc->n_tokens);
         return -1;
     }
-    // The same $JEPA_MAX_GRAPH_MIB ceiling jepa_encode applies, for the same reason: n_context and
-    // n_target are the caller's and there is nothing else between them and the allocator.
-    {
-        const int64_t n_rows = (int64_t) n_context + n_target;
-        const double per_row = 3.0 * p.embed_dim + (double) p.ffn_dim + 8.0 * p.embed_dim;
-        const double need = (double) n_rows * per_row * sizeof(float);
-        const size_t budget = ctx->max_graph_bytes ? ctx->max_graph_bytes : JEPA_DEFAULT_MAX_GRAPH_BYTES;
-        if (need >= (double) budget) {
-            jepa_log("jepa: jepa_predict: %lld context + %lld target rows need about %.1f MiB of graph "
-                     "activations, over the %.1f MiB limit — raise $JEPA_MAX_GRAPH_MIB or predict fewer "
-                     "tokens per call\n", (long long) n_context, (long long) n_target,
-                     need / (1024.0 * 1024.0), (double) budget / (1024.0 * 1024.0));
-            return -1;
-        }
-    }
+    if (!jepa_fits_budget(ctx, "jepa_predict", jepa_activation_bytes((double) n_context + n_target, p.embed_dim, p.ffn_dim),
+                          "a graph over %d context + %d target tokens", n_context, n_target)) return -1;
 
     // token ids: context first, then targets (the row order of the predictor input)
     std::vector<int32_t> ids((size_t) n_context + n_target);
@@ -254,15 +241,15 @@ extern "C" int jepa_predict_mod(jepa_context * ctx, const jepa_output * enc,
                                 int mask_index, int modality, jepa_output * out) try {
     if (!ctx || !enc || !enc->data || !out) return -1;
     const jepa_model * m = ctx->model;
-    if (!m->hp.pred.present) {
+    if (!m->hp.pred.present()) {
         jepa_log("jepa: jepa_predict: '%s' has no predictor\n", m->hp.name.c_str());
         return -1;
     }
-    if (m->hp.pred.kind != "masked") {
+    if (m->hp.pred.kind != JEPA_PRED_MASKED) {
         jepa_log("jepa: jepa_predict: predictor kind '%s' is not the masked predictor%s\n",
-                 m->hp.pred.kind.c_str(),
-                 m->hp.pred.kind == "lewm" ? " (use jepa_lewm_predict)"
-                 : m->hp.pred.kind == "ac" ? " (use jepa_ac_predict)" : "");
+                 m->hp.pred.kind_str.c_str(),
+                 m->hp.pred.kind == JEPA_PRED_LEWM ? " (use jepa_lewm_predict)"
+                 : m->hp.pred.kind == JEPA_PRED_AC ? " (use jepa_ac_predict)" : "");
         return -1;
     }
     if (modality != JEPA_MODALITY_AUTO && modality != JEPA_MODALITY_VIDEO && modality != JEPA_MODALITY_IMAGE) {

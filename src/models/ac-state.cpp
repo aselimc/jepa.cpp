@@ -8,7 +8,7 @@
 
 extern "C" void jepa_ac_normalize(const jepa_model * model, float * rows, int64_t n_rows, int64_t dim) {
     if (!rows || n_rows <= 0 || dim <= 0) return;
-    const float eps = model && model->hp.pred.present ? model->hp.pred.norm_reps_eps : 1e-5f;
+    const float eps = model && model->hp.pred.present() ? model->hp.pred.norm_reps_eps : 1e-5f;
     for (int64_t r = 0; r < n_rows; r++) {
         float * v = rows + r * dim;
         double mu = 0;

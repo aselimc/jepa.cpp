@@ -15,7 +15,7 @@ enum jepa_family_id {
     JEPA_FAMILY_LEVJEPA,   // rope3d (tiled) + CLS (no position) + block-causal mask, tubelet 1
     JEPA_FAMILY_HFVIT,     // DINOv2-style: CLS + learned pos (LeJEPA)
     JEPA_FAMILY_LEWM,      // hfvit encoder + projector MLP + adaLN predictor
-    JEPA_FAMILY_HJEPA,     // hfvit encoder + a stack of LeWM-style levels (H-JEPA), src/models/hjepa.cpp
+    JEPA_FAMILY_HJEPA,     // hfvit encoder + a stack of LeWM-style levels (H-JEPA)
 };
 
 enum jepa_act_id {
@@ -33,11 +33,20 @@ enum jepa_pos_id {
     JEPA_POS_ROPE3D,
 };
 
+enum jepa_pred_kind {
+    JEPA_PRED_NONE = 0,
+    JEPA_PRED_MASKED,      // V-JEPA 2 / 2.1
+    JEPA_PRED_AC,          // V-JEPA 2-AC
+    JEPA_PRED_LEWM,
+    JEPA_PRED_UNSUPPORTED, // a kind this version does not know: the encoder still runs
+};
+
 jepa_family_id jepa_family_from_string(const std::string & s);
 // Unknown spelling: logs, clears *ok (when given) and returns gelu_erf. Callers in the loader turn
 // that into a refused file — never a silent default (docs/architecture.md "Robustness").
 jepa_act_id    jepa_act_from_string(const std::string & s, bool * ok = nullptr);
 jepa_pos_id    jepa_pos_from_string(const std::string & s);
+jepa_pred_kind jepa_pred_kind_from_string(const std::string & s);   // "" and "none" are no predictor
 const char *   jepa_act_name(jepa_act_id a);
 
 // Range limits the loader enforces on the jepa.* integer metadata of an untrusted GGUF. Each is two
@@ -83,9 +92,9 @@ struct jepa_enc_hparams {
     bool  image_patch_embed = false;
     std::vector<int> hier_layers;
     bool  layer_scale = false;
-    // jepa.enc.attn_mode: "" / "full" = every token sees every token (all families but levjepa),
+    // jepa.enc.attn_mode: "full" = every token sees every token (all families but levjepa),
     // "block_causal" = the additive mask of jepa_block_causal_mask_f16 (levjepa).
-    std::string attn_mode;
+    std::string attn_mode = "full";
     bool block_causal() const { return attn_mode == "block_causal"; }
     // lewm projector
     bool        has_proj = false;
@@ -96,8 +105,8 @@ struct jepa_enc_hparams {
 };
 
 struct jepa_pred_hparams {
-    bool present = false;
-    std::string kind;                 // masked | ac (V-JEPA 2-AC) | lewm
+    jepa_pred_kind kind = JEPA_PRED_NONE;
+    std::string kind_str;             // as the file spells it
     int   embed_dim = 0, n_layer = 0, n_head = 0, ffn_dim = 0;
     int   n_mask_tokens = 0;
     int   out_dim = 0;
@@ -125,6 +134,7 @@ struct jepa_pred_hparams {
     jepa_act_id action_act = JEPA_ACT_SILU;
     jepa_act_id proj_act = JEPA_ACT_GELU_ERF;
 
+    bool present() const { return kind != JEPA_PRED_NONE; }
     int head_dim_eff() const { return head_dim > 0 ? head_dim : (n_head > 0 ? embed_dim / n_head : 0); }
     // masked: encoder levels concatenated into one context row (1 = the final norm's output alone)
     int hier_in() const { return n_hier_in > 1 ? n_hier_in : 1; }

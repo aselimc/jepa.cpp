@@ -67,14 +67,14 @@ int main(int argc, char ** argv) {
     if (m->pos_embed) printf("             pos table: %" PRId64 " tokens x %" PRId64 "\n", m->pos_embed->ne[1], m->pos_embed->ne[0]);
     if (m->proj0_w) printf("             projector: enc.proj.0 [%" PRId64 "->%" PRId64 "] %s enc.proj.2 [%" PRId64 "->%" PRId64 "]\n",
                            m->proj0_w->ne[0], m->proj0_w->ne[1], jepa_act_name(e.proj_act), m->proj2_w->ne[0], m->proj2_w->ne[1]);
-    if (hp.pred.present) {
+    if (hp.pred.present()) {
         const jepa_pred_hparams & p = hp.pred;
         printf("predictor:   kind=%s D=%d layers=%d heads=%d (head_dim %d) ffn=%d out_dim=%d mask_tokens=%d\n",
-               p.kind.c_str(), p.embed_dim, p.n_layer, p.n_head, p.head_dim_eff(), p.ffn_dim, p.out_dim, p.n_mask_tokens);
+               p.kind_str.c_str(), p.embed_dim, p.n_layer, p.n_head, p.head_dim_eff(), p.ffn_dim, p.out_dim, p.n_mask_tokens);
         printf("             ln_eps=%g adaln_eps=%g act=%s qkv_bias=%s action_dim=%d state_dim=%d n_frames=%d causal=%s\n",
                p.ln_eps, p.adaln_eps, jepa_act_name(p.act), p.qkv_bias ? "yes" : "no", p.action_dim, p.state_dim, p.n_frames,
                p.frame_causal ? "yes" : "no");
-        if (p.kind == "ac") {
+        if (p.kind == JEPA_PRED_AC) {
             printf("             ac: cond_tokens=%d (%s) per frame, tokens/frame=%d, normalize_reps=%s (eps %g)\n",
                    p.n_cond_tokens, p.cond_order.empty() ? "action,state" : p.cond_order.c_str(),
                    p.grid_size * p.grid_size, p.normalize_reps ? "yes" : "no", p.norm_reps_eps);

@@ -68,16 +68,8 @@ static size_t encoder_graph_nodes(const jepa_model * m) {
     return (size_t) m->hp.enc.n_layer * 40 + 64;
 }
 
-// Rough peak of the ggml activation arena for one encoder graph of `n` items x `n_tokens` tokens:
-// the fused qkv (3D wide), the FFN hidden (ffn_dim) and a handful of D-wide residuals/norms alive at
-// the same time, all F32. It is a deliberate *ceiling* — the real arena reuses blocks, so measured
-// peak RSS grows by ~3.0 MiB per LeJEPA item against the 4.3 MiB predicted here, and ~11.5 MiB per
-// I-JEPA ViT-H item against 18.8 MiB. That is all a "this B is absurd" guard needs.
-size_t jepa_encoder_graph_bytes(const jepa_model * m, int64_t n, int64_t n_tokens) {
-    const jepa_enc_hparams & e = m->hp.enc;
-    const double per_token = 3.0 * e.embed_dim + (double) e.ffn_dim + 8.0 * e.embed_dim;
-    const double bytes = (double) n * (double) n_tokens * per_token * sizeof(float);
-    return bytes >= (double) SIZE_MAX ? SIZE_MAX : (size_t) bytes;
+double jepa_encoder_graph_bytes(const jepa_model * m, int64_t n, int64_t n_tokens) {
+    return jepa_activation_bytes((double) n * (double) n_tokens, m->hp.enc.embed_dim, m->hp.enc.ffn_dim);
 }
 
 // One graph for up to ctx->max_batch (batch, frame) slices. The image families have no temporal
@@ -105,22 +97,16 @@ int jepa_encode_image(jepa_context * ctx, const jepa_input * in, jepa_output * o
     // how many items go into one graph
     int64_t bmax = ctx->max_batch > 0 ? ctx->max_batch : JEPA_DEFAULT_MAX_BATCH;
     if (bmax > n_items) bmax = n_items;
-    const size_t budget = ctx->max_graph_bytes ? ctx->max_graph_bytes : JEPA_DEFAULT_MAX_GRAPH_BYTES;
+    if (!jepa_fits_budget(ctx, "jepa_encode", jepa_encoder_graph_bytes(m, 1, n_tokens), "one %lld-token item of '%s'",
+                          (long long) n_tokens, m->hp.name.c_str())) return -1;
+    // One item fits: shrink the batch rather than fail.
+    const double budget = (double) jepa_graph_budget(ctx);
     if (jepa_encoder_graph_bytes(m, bmax, n_tokens) > budget) {
-        // shrink rather than fail when a single item still fits — only a genuinely absurd request errors
         while (bmax > 1 && jepa_encoder_graph_bytes(m, bmax, n_tokens) > budget) bmax /= 2;
-        const double mib = 1024.0 * 1024.0;
-        if (jepa_encoder_graph_bytes(m, 1, n_tokens) > budget) {
-            jepa_log("jepa: one %lld-token item of '%s' needs about %.1f MiB of graph activations, over the "
-                     "%.1f MiB limit — raise $JEPA_MAX_GRAPH_MIB or feed fewer/smaller items\n",
-                     (long long) n_tokens, m->hp.name.c_str(),
-                     (double) jepa_encoder_graph_bytes(m, 1, n_tokens) / mib, (double) budget / mib);
-            return -1;
-        }
         if (ctx->params.verbose) {
+            const double mib = 1024.0 * 1024.0;
             jepa_log("jepa: batch capped at %lld items (~%.1f MiB of graph activations, limit %.1f MiB)\n",
-                     (long long) bmax, (double) jepa_encoder_graph_bytes(m, bmax, n_tokens) / mib,
-                     (double) budget / mib);
+                     (long long) bmax, jepa_encoder_graph_bytes(m, bmax, n_tokens) / mib, budget / mib);
         }
     }
 
