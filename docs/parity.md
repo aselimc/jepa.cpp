@@ -370,13 +370,20 @@ first file to exercise those numbers, so it gets its own fixtures and its own ro
 | vjepa2-vitg-fpc64-256 | f32 | CPU | archery × 64 f | 8192 | 1.000000 | 1.000000 | 0.999999 | 3.0e-04 | 1.000000 | pass |
 | vjepa2-vitg-fpc64-256 | f32 | CPU | bowling × 64 f | 8192 | 1.000000 | 1.000000 | 0.999976 | 1.7e-03 | 1.000000 | pass |
 | vjepa2-vitg-fpc64-256 | f16 | CPU | bowling × 16 f | 2048 | 0.995983 | 0.999858 | 0.3005 | 5.6e-01 | 0.999993 | **PASS** |
+| vjepa2-vitg-fpc64-256 | f16 | CPU | bowling × 64 f | 8192 | 0.995651 | 0.999836 | 0.3081 | 7.4e-01 | 0.999997 | **PASS** |
 | vjepa2-vitg-fpc64-256 | q8_0 | CPU | bowling × 16 f | 2048 | 0.961773 | 0.997127 | 0.1746 | 7.6e-01 | 0.999925 | **PASS** |
 | vjepa2-vitg-fpc64-256 | q8_0 | CPU | bowling × 64 f | 8192 | 0.954860 | 0.995389 | 0.0870 | 6.9e-01 | 0.999956 | **PASS** |
+| vjepa2-vitg-fpc64-256 | q4_0 | CPU | bowling × 16 f | 2048 | 0.911955 | 0.976729 | 0.0361 | 9.0e-01 | 0.997217 | **PASS** |
+| vjepa2-vitg-fpc64-256 | q4_0 | CPU | bowling × 64 f | 8192 | 0.913900 | 0.973327 | 0.0066 | 8.7e-01 | 0.996917 | **PASS** |
 | vjepa2-vitg-fpc64-256 | q4_k | CPU | bowling × 16 f | 2048 | 0.909267 | 0.976313 | 0.0752 | 9.5e-01 | 0.996920 | **PASS** |
 | vjepa2-vitg-fpc64-256 | q4_k | CPU | bowling × 64 f | 8192 | 0.911208 | 0.972787 | 0.0181 | 7.8e-01 | 0.996801 | **PASS** |
 | vjepa2-vitg-fpc64-256 | f32 | CUDA | bowling × 16 f | 2048 | 0.995088 | 0.999814 | 0.3698 | **5.0e-01** | 0.999991 | over the bound (0.5) |
 | vjepa2-vitg-fpc64-256 | f16 | CUDA | bowling × 64 f | 8192 | 0.989901 | 0.999481 | 0.3291 | 7.3e-01 | 0.999991 | mean under 0.99 |
 | vjepa2-vitg-fpc64-256 | q8_0 / q4_0 / q4_k | CUDA | 2 clips × 16/64 f | 2048/8192 | — | — | — | — | — | **PASS** |
+
+The two q4_0 rows and the f16 64-frame row were measured on 2026-12-28 on the published files, on a
+4-core AVX-512 Xeon at 4 threads. The same session reproduced the 16-frame f32, f16, q8_0 and q4_k CPU
+rows above to every printed digit, so the figures depend on neither the box nor the thread count.
 
 Two honest non-passes, both of a bar fitted on ViT-L, neither a conversion or graph error:
 
