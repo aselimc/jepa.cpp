@@ -14,6 +14,8 @@
 // Attention is permutation-equivariant, so the sort-by-id that Meta's code does around the blocks is
 // skipped here (the outputs are returned in the caller's target order either way).
 #include "predictor-internal.h"
+#include "core/api-guard.h"
+#include "core/output.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -54,7 +56,7 @@ ggml_tensor * jepa_build_predictor_masked(jepa_context * ctx, ggml_tensor * inp,
                                           int modality, ggml_tensor * cos_t, ggml_tensor * sin_t) {
     const jepa_model * m = ctx->model;
     const jepa_pred_hparams & p = m->hp.pred;
-    ggml_context * g = ctx->ctx_g;
+    ggml_context * g = ctx->ctx_g.get();
     const int64_t n_ctx = inp ? inp->ne[1] : 0;   // inp == nullptr: no context, only mask tokens
     const int64_t Dp = p.embed_dim;
 
@@ -216,7 +218,7 @@ static int predict_masked(jepa_context * ctx, const jepa_output * enc,
 
     const size_t nodes = (size_t) p.n_layer * 96 + 256;
     jepa_graph_begin(ctx, nodes);
-    ggml_context * g = ctx->ctx_g;
+    ggml_context * g = ctx->ctx_g.get();
     ggml_tensor * inp = nullptr;
     if (n_context > 0) {
         inp = ggml_new_tensor_2d(g, GGML_TYPE_F32, enc_dim, n_context);
@@ -237,18 +239,17 @@ static int predict_masked(jepa_context * ctx, const jepa_output * enc,
     ggml_backend_tensor_set(sin_t, sinv.data(), 0, sinv.size() * sizeof(float));
     if (jepa_graph_compute(ctx) != 0) return -1;
 
-    out->n_tokens = n_target;
-    out->dim = y->ne[0];
-    out->data = (float *) malloc((size_t) ggml_nbytes(y));
-    if (!out->data) return -1;
-    ggml_backend_tensor_get(y, out->data, 0, ggml_nbytes(y));
+    jepa_rows res;
+    if (!res.alloc(n_target, y->ne[0])) return -1;
+    ggml_backend_tensor_get(y, res.data(), 0, res.n_bytes());
+    res.release_to(out);
     return 0;
 }
 
 extern "C" int jepa_predict_mod(jepa_context * ctx, const jepa_output * enc,
                                 const int32_t * context_idx, int n_context,
                                 const int32_t * target_idx, int n_target,
-                                int mask_index, int modality, jepa_output * out) {
+                                int mask_index, int modality, jepa_output * out) try {
     if (!ctx || !enc || !enc->data || !out) return -1;
     const jepa_model * m = ctx->model;
     if (!m->hp.pred.present) {
@@ -267,7 +268,7 @@ extern "C" int jepa_predict_mod(jepa_context * ctx, const jepa_output * enc,
         return -1;
     }
     return predict_masked(ctx, enc, context_idx, n_context, target_idx, n_target, mask_index, modality, out);
-}
+} JEPA_API_CATCH(-1)
 
 extern "C" int jepa_predict_ex(jepa_context * ctx, const jepa_output * enc,
                                const int32_t * context_idx, int n_context,

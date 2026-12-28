@@ -14,6 +14,8 @@
 #include "stb_image.h"
 
 #include "jepa-internal.h"
+#include "core/api-guard.h"
+#include "core/output.h"
 
 #include <algorithm>
 #include <cmath>
@@ -106,14 +108,9 @@ inline uint8_t clip8(int32_t acc, int prec) {
     return (uint8_t) (v < 0 ? 0 : (v > 255 ? 255 : v));
 }
 
-} // namespace
-
-void jepa_resize_antialias_u8(const uint8_t * src, int h, int w, int c, uint8_t * dst, int out_h, int out_w, int resample) {
-    // Public entry point: a non-positive extent would turn into a huge size_t in the memcpy below.
-    if (!src || !dst || h <= 0 || w <= 0 || c <= 0 || out_h <= 0 || out_w <= 0) {
-        jepa_log("jepa: jepa_resize_antialias_u8: %dx%dx%d -> %dx%d is not a resize\n", h, w, c, out_h, out_w);
-        return;
-    }
+// The resize itself; every extent is positive. Throws rather than leaving `dst` half written, which
+// the void entry point below cannot report: the pipeline further down has to be able to fail.
+void resize_antialias(const uint8_t * src, int h, int w, int c, uint8_t * dst, int out_h, int out_w, int resample) {
     if (h == out_h && w == out_w) {
         memcpy(dst, src, (size_t) h * w * c);
         return;
@@ -161,10 +158,21 @@ void jepa_resize_antialias_u8(const uint8_t * src, int h, int w, int c, uint8_t 
     }
 }
 
+} // namespace
+
+void jepa_resize_antialias_u8(const uint8_t * src, int h, int w, int c, uint8_t * dst, int out_h, int out_w, int resample) try {
+    // Public entry point: a non-positive extent would turn into a huge size_t in the copies above.
+    if (!src || !dst || h <= 0 || w <= 0 || c <= 0 || out_h <= 0 || out_w <= 0) {
+        jepa_log("jepa: jepa_resize_antialias_u8: %dx%dx%d -> %dx%d is not a resize\n", h, w, c, out_h, out_w);
+        return;
+    }
+    resize_antialias(src, h, w, c, dst, out_h, out_w, resample);
+} JEPA_API_CATCH_VOID
+
 // ---------------------------------------------------------------------------------------------
 // pipeline
 // ---------------------------------------------------------------------------------------------
-jepa_preprocess_params jepa_preprocess_default_params(const jepa_model * model) {
+jepa_preprocess_params jepa_preprocess_default_params(const jepa_model * model) try {
     jepa_preprocess_params p;
     // A null model would otherwise be a null dereference; the library's own defaults are a
     // well-defined answer and the preprocessing entry points check the struct they are given anyway.
@@ -178,9 +186,13 @@ jepa_preprocess_params jepa_preprocess_default_params(const jepa_model * model) 
     p.rescale = h.rescale;
     p.fused_norm = true;
     return p;
-}
+} JEPA_API_CATCH(jepa_preprocess_params{})
 
 uint8_t * jepa_load_image_rgb(const char * path, int * h, int * w) {
+    if (!path || !h || !w) {
+        jepa_log("jepa: jepa_load_image_rgb: a path and somewhere to put the height and width are required\n");
+        return nullptr;
+    }
     int x = 0, y = 0, n = 0;
     uint8_t * data = stbi_load(path, &x, &y, &n, 3);
     if (!data) {
@@ -227,7 +239,7 @@ static bool resize_crop_u8(const jepa_preprocess_params * p, const uint8_t * rgb
     }
     const int rh = (int) rh64, rw = (int) rw64;
     std::vector<uint8_t> resized((size_t) rh * rw * 3);
-    jepa_resize_antialias_u8(rgb, h, w, 3, resized.data(), rh, rw, p->resample);
+    resize_antialias(rgb, h, w, 3, resized.data(), rh, rw, p->resample);
 
     const int crop = p->crop > 0 ? p->crop : std::min(rh, rw);
     const uint8_t * cur = resized.data();
@@ -250,7 +262,7 @@ static bool resize_crop_u8(const jepa_preprocess_params * p, const uint8_t * rgb
     return true;
 }
 
-float * jepa_preprocess_frames_rgb_ex(const jepa_preprocess_params * p, const uint8_t * const * frames, int n_frames, int h, int w, int * out_h, int * out_w) {
+float * jepa_preprocess_frames_rgb_ex(const jepa_preprocess_params * p, const uint8_t * const * frames, int n_frames, int h, int w, int * out_h, int * out_w) try {
     if (!p || !frames || n_frames <= 0 || h <= 0 || w <= 0) return nullptr;
     // The explicit-parameter entry points take this struct from the caller, so it gets the same
     // checks jepa_hparams_from_gguf applies to jepa.pre.*: a zero std divides every pixel by zero.
@@ -275,24 +287,24 @@ float * jepa_preprocess_frames_rgb_ex(const jepa_preprocess_params * p, const ui
         if (p->fused_norm) { ms[c] = p->mean[c] * inv; ss[c] = p->std[c] * inv; }
         else               { ms[c] = p->mean[c];       ss[c] = p->std[c]; }
     }
-    float * out = nullptr;
+    jepa_malloc_ptr<float> out;
     int crop = 0;
     std::vector<uint8_t> u8;
     for (int t = 0; t < n_frames; t++) {
         int sz = 0;
-        if (!frames[t] || !resize_crop_u8(p, frames[t], h, w, u8, &sz) || sz <= 0) { free(out); return nullptr; }
+        if (!frames[t] || !resize_crop_u8(p, frames[t], h, w, u8, &sz) || sz <= 0) return nullptr;
         if (!out) {
             crop = sz;
             if ((double) 3 * n_frames * crop * crop * sizeof(float) >= (double) SIZE_MAX) {
                 jepa_log("jepa: preprocess: %d frames of %dx%d floats do not fit in memory\n", n_frames, crop, crop);
                 return nullptr;
             }
-            out = (float *) malloc((size_t) 3 * n_frames * crop * crop * sizeof(float));
+            out.reset((float *) malloc((size_t) 3 * n_frames * crop * crop * sizeof(float)));
             if (!out) return nullptr;
         }
         const size_t plane = (size_t) crop * crop;
         for (int c = 0; c < 3; c++) {
-            float * dst = out + ((size_t) c * n_frames + t) * plane;
+            float * dst = out.get() + ((size_t) c * n_frames + t) * plane;
             const uint8_t * src = u8.data() + c;
             if (p->fused_norm) {
                 for (size_t i = 0; i < plane; i++) dst[i] = ((float) src[i * 3] - ms[c]) / ss[c];
@@ -303,8 +315,8 @@ float * jepa_preprocess_frames_rgb_ex(const jepa_preprocess_params * p, const ui
     }
     if (out_h) *out_h = crop;
     if (out_w) *out_w = crop;
-    return out;
-}
+    return out.release();
+} JEPA_API_CATCH(nullptr)
 
 float * jepa_preprocess_image_rgb_ex(const jepa_preprocess_params * p, const uint8_t * rgb, int h, int w, int * out_h, int * out_w) {
     const uint8_t * frames[1] = { rgb };
@@ -323,9 +335,7 @@ float * jepa_preprocess_image_rgb(const jepa_model * model, const uint8_t * rgb,
 
 float * jepa_preprocess_image_file(const jepa_model * model, const char * path, int * out_h, int * out_w) {
     int h = 0, w = 0;
-    uint8_t * rgb = jepa_load_image_rgb(path, &h, &w);
+    const jepa_malloc_ptr<uint8_t> rgb(jepa_load_image_rgb(path, &h, &w));
     if (!rgb) return nullptr;
-    float * out = jepa_preprocess_image_rgb(model, rgb, h, w, out_h, out_w);
-    free(rgb);
-    return out;
+    return jepa_preprocess_image_rgb(model, rgb.get(), h, w, out_h, out_w);
 }

@@ -1,5 +1,6 @@
 // GGUF loading: hparam parsing (docs/gguf-schema.md) and tensor upload to the CPU backend.
 #include "jepa-internal.h"
+#include "core/api-guard.h"
 
 #include <algorithm>
 #include <cinttypes>
@@ -785,7 +786,7 @@ jepa_model * jepa_model_load(const char * gguf_path, bool verbose) {
     return jepa_model_load_ex(gguf_path, &p);
 }
 
-jepa_model * jepa_model_load_ex(const char * gguf_path, const jepa_model_params * params) {
+jepa_model * jepa_model_load_ex(const char * gguf_path, const jepa_model_params * params) try {
     if (!gguf_path || !*gguf_path) {
         // Otherwise this reaches fopen(nullptr) and a "%s" of a null pointer, both undefined even
         // though glibc happens to print "(null)".
@@ -801,44 +802,38 @@ jepa_model * jepa_model_load_ex(const char * gguf_path, const jepa_model_params 
 
     gguf_init_params ip;
     ip.no_alloc = true;
-    ggml_context * ctx_meta = nullptr;
-    ip.ctx = &ctx_meta;
-    gguf_context * gg = gguf_init_from_file(gguf_path, ip);
+    ggml_context * meta = nullptr;
+    ip.ctx = &meta;
+    const jepa_gguf_context_ptr gguf(gguf_init_from_file(gguf_path, ip));
+    jepa_ggml_context_ptr ctx_meta(meta);
+    const gguf_context * gg = gguf.get();
     if (!gg) {
         jepa_log("jepa: cannot open GGUF %s\n", gguf_path);
         return nullptr;
     }
 
-    jepa_model * m = new jepa_model();
+    auto m = std::make_unique<jepa_model>();
     m->path = gguf_path;
-    if (!jepa_hparams_from_gguf(gg, m->hp)) {
-        gguf_free(gg);
-        ggml_free(ctx_meta);
-        delete m;
-        return nullptr;
-    }
+    if (!jepa_hparams_from_gguf(gg, m->hp)) return nullptr;
 
     // Every tensor has to be inside the file BEFORE anything is allocated. gguf_init_from_file with
     // no_alloc = true validates the offsets against each other but never against the file's length,
     // so a 4 KB file may legitimately parse as one that promises terabytes of weights — and the
     // weight buffer below is allocated from those promises, not from the bytes on disk.
     {
-        FILE * probe = fopen(gguf_path, "rb");
+        const jepa_file_ptr probe(fopen(gguf_path, "rb"));
         if (!probe) {
             jepa_log("jepa: cannot open %s for tensor data\n", gguf_path);
-            gguf_free(gg); ggml_free(ctx_meta); delete m;
             return nullptr;
         }
-        const int64_t fsize = jepa_file_size(probe);
-        fclose(probe);
+        const int64_t fsize = jepa_file_size(probe.get());
         const size_t data_offset = gguf_get_data_offset(gg);
         const int64_t n_tensors = gguf_get_n_tensors(gg);
         for (int64_t i = 0; i < n_tensors; i++) {
             const char * name = gguf_get_tensor_name(gg, i);
-            ggml_tensor * t = ggml_get_tensor(ctx_meta, name);
+            ggml_tensor * t = ggml_get_tensor(ctx_meta.get(), name);
             if (!t) {
                 jepa_log("jepa: tensor %s missing from the metadata context\n", name);
-                gguf_free(gg); ggml_free(ctx_meta); delete m;
                 return nullptr;
             }
             const uint64_t offs   = (uint64_t) data_offset + gguf_get_tensor_offset(gg, i);
@@ -847,7 +842,6 @@ jepa_model * jepa_model_load_ex(const char * gguf_path, const jepa_model_params 
                 jepa_log("jepa: tensor %s claims %" PRIu64 " bytes at offset %" PRIu64 ", past the end of "
                          "%s (%" PRId64 " bytes) — the file is truncated or its header is not describing it\n",
                          name, nbytes, offs, gguf_path, fsize);
-                gguf_free(gg); ggml_free(ctx_meta); delete m;
                 return nullptr;
             }
         }
@@ -859,26 +853,23 @@ jepa_model * jepa_model_load_ex(const char * gguf_path, const jepa_model_params 
     // (docs/architecture.md "GPU backend"). Every context built from this model computes on it.
     m->device  = mp.device;
     m->dev     = mp.device >= 0 ? dev : nullptr;
-    m->backend = mp.device >= 0 ? ggml_backend_dev_init(dev, nullptr) : ggml_backend_cpu_init();
+    m->backend.reset(mp.device >= 0 ? ggml_backend_dev_init(dev, nullptr) : ggml_backend_cpu_init());
     if (!m->backend) {
         jepa_log("jepa: could not initialise the %s backend\n", ggml_backend_dev_name(dev));
-        gguf_free(gg); ggml_free(ctx_meta); delete m;
         return nullptr;
     }
-    m->ctx_w = ctx_meta;
-    m->buf_w = ggml_backend_alloc_ctx_tensors(m->ctx_w, m->backend);
+    m->ctx_w = std::move(ctx_meta);
+    m->buf_w.reset(ggml_backend_alloc_ctx_tensors(m->ctx_w.get(), m->backend.get()));
     if (!m->buf_w) {
         jepa_log("jepa: ggml_backend_alloc_ctx_tensors() failed\n");
-        gguf_free(gg); jepa_model_free(m);
         return nullptr;
     }
-    ggml_backend_buffer_set_usage(m->buf_w, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
-    m->n_bytes_weights = ggml_backend_buffer_get_size(m->buf_w);
+    ggml_backend_buffer_set_usage(m->buf_w.get(), GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
+    m->n_bytes_weights = ggml_backend_buffer_get_size(m->buf_w.get());
 
-    FILE * f = fopen(gguf_path, "rb");
+    const jepa_file_ptr f(fopen(gguf_path, "rb"));
     if (!f) {
         jepa_log("jepa: cannot reopen %s for tensor data\n", gguf_path);
-        gguf_free(gg); jepa_model_free(m);
         return nullptr;
     }
     const int64_t n_tensors = gguf_get_n_tensors(gg);
@@ -886,25 +877,21 @@ jepa_model * jepa_model_load_ex(const char * gguf_path, const jepa_model_params 
     std::vector<uint8_t> buf;
     for (int64_t i = 0; i < n_tensors; i++) {
         const char * name = gguf_get_tensor_name(gg, i);
-        ggml_tensor * t = ggml_get_tensor(m->ctx_w, name);
+        ggml_tensor * t = ggml_get_tensor(m->ctx_w.get(), name);
         if (!t) {
             jepa_log("jepa: tensor %s missing from the metadata context\n", name);
-            fclose(f); gguf_free(gg); jepa_model_free(m);
             return nullptr;
         }
         const size_t nbytes = ggml_nbytes(t);
         const size_t offs = data_offset + gguf_get_tensor_offset(gg, i);
         buf.resize(nbytes);
-        if (jepa_seek64(f, offs) != 0 || fread(buf.data(), 1, nbytes, f) != nbytes) {
+        if (jepa_seek64(f.get(), offs) != 0 || fread(buf.data(), 1, nbytes, f.get()) != nbytes) {
             jepa_log("jepa: short read for tensor %s (%zu bytes @ %zu)\n", name, nbytes, offs);
-            fclose(f); gguf_free(gg); jepa_model_free(m);
             return nullptr;
         }
         ggml_backend_tensor_set(t, buf.data(), 0, nbytes);
         m->tensors[name] = t;
     }
-    fclose(f);
-    gguf_free(gg);
 
     // wire up the encoder
     const jepa_enc_hparams & e = m->hp.enc;
@@ -1014,9 +1001,9 @@ jepa_model * jepa_model_load_ex(const char * gguf_path, const jepa_model_params 
         }
     }
     if (p.present && p.kind == "masked") {
-        if (p.hier_in() > 1 && jepa_model_n_hier(m) != p.hier_in()) {
+        if (p.hier_in() > 1 && jepa_model_n_hier(m.get()) != p.hier_in()) {
             jepa_log("jepa: the masked predictor reads %d encoder levels but this file provides %d\n",
-                     p.hier_in(), jepa_model_n_hier(m));
+                     p.hier_in(), jepa_model_n_hier(m.get()));
             ok = false;
         }
         if (ggml_tensor * e0 = m->get("pred.embed.0.weight")) {
@@ -1118,7 +1105,7 @@ jepa_model * jepa_model_load_ex(const char * gguf_path, const jepa_model_params 
         ok &= check_shape(*m, "head.xattn.ffn_up.weight", D);
         ok &= check_shape(*m, "head.cls.weight", D);
     }
-    if (!ok) { jepa_model_free(m); return nullptr; }
+    if (!ok) return nullptr;
 
     if (verbose) {
         if (m->device >= 0) {
@@ -1134,52 +1121,48 @@ jepa_model * jepa_model_load_ex(const char * gguf_path, const jepa_model_params 
                  e.embed_dim, e.n_layer, e.n_head, e.ffn_dim, e.patch_size, e.tubelet_size, e.img_size,
                  (int) e.cls_token, e.pos_type_str.c_str(), m->tensors.size(), m->n_bytes_weights / (1024.0 * 1024.0));
     }
-    return m;
-}
+    return m.release();
+} JEPA_API_CATCH(nullptr)
 
-void jepa_model_free(jepa_model * m) {
-    if (!m) return;
-    if (m->buf_w)   ggml_backend_buffer_free(m->buf_w);
-    if (m->ctx_w)   ggml_free(m->ctx_w);
-    if (m->backend) ggml_backend_free(m->backend);
-    delete m;
-}
+void jepa_model_free(jepa_model * m) { delete m; }
 
 // ---------------------------------------------------------------------------------------------
 // public introspection
 // ---------------------------------------------------------------------------------------------
-const char * jepa_model_family(const jepa_model * m)   { return m->hp.family_str.c_str(); }
-int  jepa_model_embed_dim(const jepa_model * m)        { return m->hp.enc.embed_dim; }
-int  jepa_model_patch_size(const jepa_model * m)       { return m->hp.enc.patch_size; }
-int  jepa_model_tubelet_size(const jepa_model * m)     { return m->hp.enc.tubelet_size; }
-int  jepa_model_img_size(const jepa_model * m)         { return m->hp.enc.img_size; }
-int  jepa_model_n_frames(const jepa_model * m)         { return m->hp.enc.n_frames; }
-int  jepa_model_n_layer(const jepa_model * m)          { return m->hp.enc.n_layer; }
-int  jepa_model_n_head(const jepa_model * m)           { return m->hp.enc.n_head; }
-bool jepa_model_has_cls(const jepa_model * m)          { return m->hp.enc.cls_token; }
-int  jepa_model_n_registers(const jepa_model * m)      { return m->hp.enc.n_registers; }
-int  jepa_model_n_prefix_tokens(const jepa_model * m)  { return (m->hp.enc.cls_token ? 1 : 0) + m->hp.enc.n_registers; }
+// A null model has no properties: 0 / false / nullptr, and -1 where 0 would name something.
+const char * jepa_model_family(const jepa_model * m)   { return m ? m->hp.family_str.c_str() : nullptr; }
+const char * jepa_model_name(const jepa_model * m)     { return m ? m->hp.name.c_str() : nullptr; }
+int  jepa_model_embed_dim(const jepa_model * m)        { return m ? m->hp.enc.embed_dim : 0; }
+int  jepa_model_patch_size(const jepa_model * m)       { return m ? m->hp.enc.patch_size : 0; }
+int  jepa_model_tubelet_size(const jepa_model * m)     { return m ? m->hp.enc.tubelet_size : 0; }
+int  jepa_model_img_size(const jepa_model * m)         { return m ? m->hp.enc.img_size : 0; }
+int  jepa_model_n_frames(const jepa_model * m)         { return m ? m->hp.enc.n_frames : 0; }
+int  jepa_model_n_layer(const jepa_model * m)          { return m ? m->hp.enc.n_layer : 0; }
+int  jepa_model_n_head(const jepa_model * m)           { return m ? m->hp.enc.n_head : 0; }
+bool jepa_model_has_cls(const jepa_model * m)          { return m && m->hp.enc.cls_token; }
+int  jepa_model_n_registers(const jepa_model * m)      { return m ? m->hp.enc.n_registers : 0; }
+int  jepa_model_n_prefix_tokens(const jepa_model * m)  { return m ? (m->hp.enc.cls_token ? 1 : 0) + m->hp.enc.n_registers : 0; }
 int  jepa_model_n_hier(const jepa_model * m) {
+    if (!m) return 0;
     // 0 unless every declared level has its norm: jepa_encode_hier never falls back to an un-normed level
     for (const auto & n : m->hier_norms) if (!n.first || !n.second) return 0;
     return (int) m->hier_norms.size();
 }
 int  jepa_model_pred_input_dim(const jepa_model * m) {
-    if (!m->hp.pred.present || m->hp.pred.kind != "masked") return 0;
+    if (!m || !m->hp.pred.present || m->hp.pred.kind != "masked") return 0;
     return m->hp.enc.embed_dim * m->hp.pred.hier_in();
 }
-bool jepa_model_has_predictor(const jepa_model * m)    { return m->hp.pred.present; }
-bool jepa_model_has_head(const jepa_model * m)         { return m->hp.head.present; }
-bool jepa_model_has_projector(const jepa_model * m)    { return m->proj0_w != nullptr && m->proj2_w != nullptr; }
-int  jepa_model_n_classes(const jepa_model * m)        { return m->hp.head.n_classes; }
+bool jepa_model_has_predictor(const jepa_model * m)    { return m && m->hp.pred.present; }
+bool jepa_model_has_head(const jepa_model * m)         { return m && m->hp.head.present; }
+bool jepa_model_has_projector(const jepa_model * m)    { return m && m->proj0_w && m->proj2_w; }
+int  jepa_model_n_classes(const jepa_model * m)        { return m ? m->hp.head.n_classes : 0; }
 const char * jepa_model_label(const jepa_model * m, int idx) {
-    if (idx < 0 || idx >= (int) m->hp.head.labels.size()) return nullptr;
-    return m->hp.head.labels[idx].c_str();
+    if (!m || idx < 0 || idx >= (int) m->hp.head.labels.size()) return nullptr;
+    return m->hp.head.labels[(size_t) idx].c_str();
 }
-const char * jepa_model_name(const jepa_model * m)     { return m->hp.name.c_str(); }
-int  jepa_model_file_type(const jepa_model * m)        { return (int) m->hp.file_type; }
-const char * jepa_model_file_type_name(const jepa_model * m) { return jepa_file_type_name(m->hp.file_type); }
-size_t jepa_model_n_bytes(const jepa_model * m)        { return m->n_bytes_weights; }
+int  jepa_model_file_type(const jepa_model * m)        { return m ? (int) m->hp.file_type : -1; }
+const char * jepa_model_file_type_name(const jepa_model * m) { return m ? jepa_file_type_name(m->hp.file_type) : nullptr; }
+size_t jepa_model_n_bytes(const jepa_model * m)        { return m ? m->n_bytes_weights : 0; }
 int  jepa_model_device(const jepa_model * m)           { return m ? m->device : -1; }
 bool jepa_model_is_gpu(const jepa_model * m)           { return m && m->device >= 0; }
 const char * jepa_model_device_name(const jepa_model * m) {

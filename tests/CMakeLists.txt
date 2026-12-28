@@ -1,6 +1,6 @@
 # ctest suites (-DJEPA_BUILD_TESTS=ON, the default at top level).
 #
-# `ops`, `attn`, `errors` and `threads` need no weights and always register. Every other suite is
+# `ops`, `attn`, `errors`, `alloc-failure` and `threads` need no weights and always register. Every other suite is
 # registered when the git-ignored GGUFs and reference dumps it reads exist at configure time
 # (scripts/download_models.sh, scripts/download_fixtures.sh), so re-run cmake after fetching them.
 # Binaries land in the root of the build tree (build/jepa-embed), which is where the docs, the
@@ -229,6 +229,10 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/test-errors.cpp)
   endforeach()
   add_test(NAME errors COMMAND test-errors ${_err_args})
 endif()
+# Every allocation of every operation failing in turn, on forged files: no weights, ~1 s.
+add_executable(test-alloc-failure test-alloc-failure.cpp)
+target_link_libraries(test-alloc-failure PRIVATE jepa ${CMAKE_DL_LIBS})
+add_test(NAME alloc-failure COMMAND test-alloc-failure)
 # jepa-server end to end: a real server on a loopback port the server picks, HTTP in, the
 # embeddings compared bit for bit against the jepa-embed binary of the same build. Registered only
 # when the tool, the small model and the fixture images are all there; the binary itself prints a

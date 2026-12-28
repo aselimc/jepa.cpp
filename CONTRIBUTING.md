@@ -9,7 +9,7 @@ git clone --recursive https://github.com/aselimc/jepa.cpp && cd jepa.cpp
 cmake --preset release && cmake --build --preset release && ctest --preset release
 ```
 
-Without weights this runs four suites: `ops`, `attn`, `errors` and `threads`. The parity suites
+Without weights this runs five suites: `ops`, `attn`, `errors`, `alloc-failure` and `threads`. The parity suites
 register once `scripts/download_models.sh` and `scripts/download_fixtures.sh` have run and CMake has
 been configured again. `cmake --preset asan` is the sanitizer build CI uses.
 

@@ -21,6 +21,8 @@
 // jepa_build_adaln is that graph over a list of tensors rather than over pred.*, because every
 // level of an H-JEPA hierarchy is the same transformer under another name (src/hjepa.cpp).
 #include "predictor-internal.h"
+#include "core/api-guard.h"
+#include "core/output.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -32,7 +34,7 @@
 // ---------------------------------------------------------------------------------------------
 ggml_tensor * jepa_build_adaln(jepa_context * ctx, const jepa_adaln_spec & s, ggml_tensor * emb,
                                ggml_tensor * c, ggml_tensor * mask) {
-    ggml_context * g = ctx->ctx_g;
+    ggml_context * g = ctx->ctx_g.get();
     const int64_t T = emb->ne[1];
     const size_t es = sizeof(float);
 
@@ -109,7 +111,7 @@ ggml_tensor * jepa_build_lewm(jepa_context * ctx, ggml_tensor * emb, ggml_tensor
     const jepa_pred_hparams & p = m->hp.pred;
 
     // action embedding (SiLU inside the 2-layer MLP)
-    ggml_tensor * c = jepa_build_mlp2(ctx->ctx_g, act,
+    ggml_tensor * c = jepa_build_mlp2(ctx->ctx_g.get(), act,
                                       m->require("pred.action_embed.0.weight"), m->get("pred.action_embed.0.bias"),
                                       m->require("pred.action_embed.2.weight"), m->get("pred.action_embed.2.bias"),
                                       p.action_act);
@@ -151,7 +153,7 @@ extern "C" int jepa_lewm_action_dim(const jepa_model * model) {
 }
 
 extern "C" int jepa_lewm_predict(jepa_context * ctx, const float * embs, const float * actions,
-                                 int n_frames, jepa_output * out) {
+                                 int n_frames, jepa_output * out) try {
     if (!ctx || !embs || !actions || !out || n_frames <= 0) return -1;
     if (!lewm_check(ctx)) return -1;
     const jepa_model * m = ctx->model;
@@ -175,7 +177,7 @@ extern "C" int jepa_lewm_predict(jepa_context * ctx, const float * embs, const f
     }
 
     jepa_graph_begin(ctx, (size_t) p.n_layer * 64 + 128);
-    ggml_context * g = ctx->ctx_g;
+    ggml_context * g = ctx->ctx_g.get();
     ggml_tensor * emb = ggml_new_tensor_2d(g, GGML_TYPE_F32, D, T);
     ggml_tensor * act = ggml_new_tensor_2d(g, GGML_TYPE_F32, A, T);
     ggml_set_name(emb, "emb");
@@ -201,16 +203,15 @@ extern "C" int jepa_lewm_predict(jepa_context * ctx, const float * embs, const f
     if (mask) ggml_backend_tensor_set(mask, mdata.data(), 0, mdata.size() * sizeof(ggml_fp16_t));
     if (jepa_graph_compute(ctx) != 0) return -1;
 
-    out->n_tokens = T;
-    out->dim = y->ne[0];
-    out->data = (float *) malloc(ggml_nbytes(y));
-    if (!out->data) return -1;
-    ggml_backend_tensor_get(y, out->data, 0, ggml_nbytes(y));
+    jepa_rows res;
+    if (!res.alloc(T, y->ne[0])) return -1;
+    ggml_backend_tensor_get(y, res.data(), 0, res.n_bytes());
+    res.release_to(out);
     return 0;
-}
+} JEPA_API_CATCH(-1)
 
 extern "C" int jepa_lewm_rollout(jepa_context * ctx, const float * embs, int n_seed,
-                                 const float * actions, int n_steps, float * out) {
+                                 const float * actions, int n_steps, float * out) try {
     if (!ctx || !embs || !actions || !out || n_seed <= 0 || n_steps <= 0) return -1;
     if (!lewm_check(ctx)) return -1;
     const jepa_model * m = ctx->model;
@@ -250,14 +251,13 @@ extern "C" int jepa_lewm_rollout(jepa_context * ctx, const float * embs, int n_s
             if (ai > (int64_t) n_steps - 1) ai = n_steps - 1;
             memcpy(win_act.data() + (size_t) i * A, actions + (size_t) ai * A, (size_t) A * sizeof(float));
         }
-        jepa_output step_out = {};
+        jepa_owned_output step_out;
         if (jepa_lewm_predict(ctx, win_emb.data(), win_act.data(), w, &step_out) != 0) return -1;
         total_ms += ctx->last_compute_ms;
         const float * last = step_out.data + (size_t) (w - 1) * D;
         memcpy(seq.data() + (size_t) have * D, last, (size_t) D * sizeof(float));
         memcpy(out + (size_t) step * D, last, (size_t) D * sizeof(float));
-        free(step_out.data);
     }
     ctx->last_compute_ms = total_ms;
     return 0;
-}
+} JEPA_API_CATCH(-1)

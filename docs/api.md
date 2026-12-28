@@ -695,6 +695,8 @@ int jepa_encode_hier(jepa_context * ctx, const jepa_input * in, jepa_output * ou
 //
 // Freed handles follow C's usual rule: a jepa_model * or jepa_context * that has been passed to its
 // free function must not be used again, exactly as with free(). Passing NULL to any entry point is
-// defined — it returns an error or is a no-op — but a stale pointer is not.
+// defined — it returns an error or is a no-op, and a NULL model has no properties: 0, false or NULL,
+// and -1 for its device and file type — but a stale pointer is not. Running out of memory is an
+// error return like any other; no C++ exception leaves the library.
 // ======================================================================================
 ```

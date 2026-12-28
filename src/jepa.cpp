@@ -1,6 +1,8 @@
 // jepa.cpp — core: context, graph builders (LN / linear / attention / block), image encoder graph,
 // pooling and the LeWM projector. GGUF loading is in jepa-gguf.cpp, preprocessing in preprocess.cpp.
 #include "jepa-internal.h"
+#include "core/api-guard.h"
+#include "core/output.h"
 
 #include <algorithm>
 #include <atomic>
@@ -11,6 +13,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
+#include <new>
 #include <thread>
 
 // Diagnostics capture (jepa.h "APPEND-ONLY: diagnostics capture"). Every jepa_log line is teed into
@@ -23,7 +27,7 @@ static thread_local std::string g_error_text;
 void jepa_error_reset(void) { g_error_text.clear(); }
 const char * jepa_error_text(void) { return g_error_text.c_str(); }
 
-void jepa_log(const char * fmt, ...) {
+void jepa_log(const char * fmt, ...) noexcept {
     va_list ap; va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap);
     if (g_error_text.size() >= JEPA_ERROR_TEXT_MAX) return;
     char buf[1024];
@@ -31,9 +35,49 @@ void jepa_log(const char * fmt, ...) {
     const int n = vsnprintf(buf, sizeof(buf), fmt, ap2);
     va_end(ap2);
     if (n <= 0) return;
-    g_error_text.append(buf, std::min((size_t) n, sizeof(buf) - 1));
-    if (g_error_text.size() > JEPA_ERROR_TEXT_MAX) g_error_text.resize(JEPA_ERROR_TEXT_MAX);
+    try {
+        g_error_text.append(buf, std::min((size_t) n, sizeof(buf) - 1));
+        if (g_error_text.size() > JEPA_ERROR_TEXT_MAX) g_error_text.resize(JEPA_ERROR_TEXT_MAX);
+    } catch (...) {
+        // out of memory while saying so: the line is on stderr, only the copy is lost
+    }
 }
+
+void jepa_report_exception(const char * fn) noexcept {
+    try {
+        throw;
+    } catch (const std::bad_alloc &) {
+        jepa_log("jepa: %s: out of memory\n", fn);
+    } catch (const std::exception & e) {
+        jepa_log("jepa: %s: %s\n", fn, e.what());
+    } catch (...) {
+        jepa_log("jepa: %s: unknown error\n", fn);
+    }
+}
+
+bool jepa_rows::alloc(int64_t n_rows, int64_t dim) {
+    const double bytes = (double) n_rows * (double) dim * sizeof(float);
+    if (n_rows > 0 && dim > 0 && bytes < (double) SIZE_MAX) {
+        data_.reset((float *) malloc((size_t) n_rows * (size_t) dim * sizeof(float)));
+    }
+    if (!data_) {
+        jepa_log("jepa: could not allocate %.1f MiB for %lld output rows of %lld\n",
+                 bytes / (1024.0 * 1024.0), (long long) n_rows, (long long) dim);
+        return false;
+    }
+    n_rows_ = n_rows;
+    dim_ = dim;
+    return true;
+}
+
+int jepa_output_copy(jepa_output * out, const float * data, int64_t n_rows, int64_t dim) {
+    jepa_rows rows;
+    if (!rows.alloc(n_rows, dim)) return -1;
+    memcpy(rows.data(), data, rows.n_bytes());
+    rows.release_to(out);
+    return 0;
+}
+
 const char * jepa_version(void) { return JEPA_VERSION; }
 void jepa_print_system_info(void) {
     fprintf(stderr, "jepa.cpp %s | ggml | threads available: %d\n", JEPA_VERSION, (int) std::thread::hardware_concurrency());
@@ -84,27 +128,29 @@ ggml_backend_dev_t jepa_device_get(int device) {
     return devs[device];
 }
 
-int jepa_device_count(void) { return (int) jepa_gpu_devices().size(); }
+int jepa_device_count(void) try {
+    return (int) jepa_gpu_devices().size();
+} JEPA_API_CATCH(0)
 
-const char * jepa_device_name(int device) {
+const char * jepa_device_name(int device) try {
     ggml_backend_dev_t d = jepa_device_get(device);
     return d ? ggml_backend_dev_name(d) : nullptr;
-}
-const char * jepa_device_description(int device) {
+} JEPA_API_CATCH(nullptr)
+const char * jepa_device_description(int device) try {
     ggml_backend_dev_t d = jepa_device_get(device);
     return d ? ggml_backend_dev_description(d) : nullptr;
-}
-void jepa_device_memory(int device, size_t * free_bytes, size_t * total_bytes) {
+} JEPA_API_CATCH(nullptr)
+void jepa_device_memory(int device, size_t * free_bytes, size_t * total_bytes) try {
     size_t f = 0, t = 0;
     ggml_backend_dev_t d = jepa_device_get(device);
     if (d) ggml_backend_dev_memory(d, &f, &t);
     if (free_bytes)  *free_bytes  = f;
     if (total_bytes) *total_bytes = t;
-}
+} JEPA_API_CATCH_VOID
 
 // $JEPA_DEVICE: "cpu" | "cuda:N" | "gpu:N" | "N" (bare index). Anything else is reported and
 // ignored, so a typo degrades to the CPU with a message rather than silently.
-int jepa_device_from_env(void) {
+int jepa_device_from_env(void) try {
     const char * s = getenv("JEPA_DEVICE");
     if (!s || !*s) return -1;
     std::string v(s);
@@ -129,7 +175,7 @@ int jepa_device_from_env(void) {
         jepa_log("jepa: ignoring JEPA_DEVICE='%s' (expected cpu, cuda:N, gpu:N or a bare device index)\n", s);
     }
     return -1;
-}
+} JEPA_API_CATCH(-1)
 
 // Whether a GPU context built for `fam` marks every mul_mat GGML_PREC_F32 by default.
 //
@@ -175,9 +221,9 @@ bool jepa_gpu_prec_f32_default(jepa_family_id fam) {
 // ---------------------------------------------------------------------------------------------
 // context
 // ---------------------------------------------------------------------------------------------
-jepa_context * jepa_context_new(jepa_model * model, jepa_context_params params) {
+jepa_context * jepa_context_new(jepa_model * model, jepa_context_params params) try {
     if (!model) return nullptr;
-    jepa_context * ctx = new jepa_context();
+    auto ctx = std::make_unique<jepa_context>();
     ctx->model  = model;
     ctx->params = params;
     ctx->n_threads = params.n_threads > 0 ? params.n_threads : (int) std::thread::hardware_concurrency();
@@ -189,21 +235,19 @@ jepa_context * jepa_context_new(jepa_model * model, jepa_context_params params) 
     ctx->is_gpu = model->device >= 0;
     if (ctx->is_gpu) {
         ctx->dev = model->dev;
-        ctx->backend = ggml_backend_dev_init(ctx->dev, nullptr);
+        ctx->backend.reset(ggml_backend_dev_init(ctx->dev, nullptr));
         if (!ctx->backend) {
             jepa_log("jepa: ggml_backend_dev_init(%s) failed\n", ggml_backend_dev_name(ctx->dev));
-            delete ctx;
             return nullptr;
         }
     } else {
-        ctx->backend = ggml_backend_cpu_init();
+        ctx->backend.reset(ggml_backend_cpu_init());
         if (!ctx->backend) {
             jepa_log("jepa: ggml_backend_cpu_init() failed\n");
-            delete ctx;
             return nullptr;
         }
-        ctx->dev = ggml_backend_get_device(ctx->backend);
-        ggml_backend_cpu_set_n_threads(ctx->backend, ctx->n_threads);
+        ctx->dev = ggml_backend_get_device(ctx->backend.get());
+        ggml_backend_cpu_set_n_threads(ctx->backend.get(), ctx->n_threads);
     }
     // Graph validation (jepa_graph_validate): mandatory on a GPU, opt-in on the CPU.
     ctx->validate_graph = ctx->is_gpu;
@@ -217,7 +261,7 @@ jepa_context * jepa_context_new(jepa_model * model, jepa_context_params params) 
         else if (strcmp(s, "f32") == 0) ctx->prec_f32 = true;
         else jepa_log("jepa: ignoring JEPA_GPU_PREC='%s' (expected f16 or f32)\n", s);
     }
-    ctx->galloc = ggml_gallocr_new(ggml_backend_get_default_buffer_type(ctx->backend));
+    ctx->galloc.reset(ggml_gallocr_new(ggml_backend_get_default_buffer_type(ctx->backend.get())));
     // encoder batching knobs, overridable without touching the caller (JEPA_MAX_BATCH=1 = no batching)
     if (const char * s = getenv("JEPA_MAX_BATCH")) {
         const int v = atoi(s);
@@ -227,8 +271,8 @@ jepa_context * jepa_context_new(jepa_model * model, jepa_context_params params) 
         const long long v = atoll(s);
         if (v > 0) ctx->max_graph_bytes = (size_t) v << 20;
     }
-    return ctx;
-}
+    return ctx.release();
+} JEPA_API_CATCH(nullptr)
 
 void jepa_context_set_max_batch(jepa_context * ctx, int n) {
     if (ctx) ctx->max_batch = n > 0 ? n : 0;
@@ -242,13 +286,7 @@ int jepa_context_last_batch(const jepa_context * ctx) { return ctx ? ctx->last_b
 void jepa_context_set_mul_mat_prec_f32(jepa_context * ctx, bool on) { if (ctx) ctx->prec_f32 = on; }
 bool jepa_context_mul_mat_prec_f32(const jepa_context * ctx)        { return ctx && ctx->prec_f32; }
 
-void jepa_context_free(jepa_context * ctx) {
-    if (!ctx) return;
-    if (ctx->ctx_g)   ggml_free(ctx->ctx_g);
-    if (ctx->galloc)  ggml_gallocr_free(ctx->galloc);
-    if (ctx->backend) ggml_backend_free(ctx->backend);
-    delete ctx;
-}
+void jepa_context_free(jepa_context * ctx) { delete ctx; }
 
 int    jepa_context_n_threads(const jepa_context * ctx)       { return ctx ? ctx->n_threads : 0; }
 double jepa_context_last_compute_ms(const jepa_context * ctx) { return ctx ? ctx->last_compute_ms : 0.0; }
@@ -260,11 +298,12 @@ void jepa_graph_begin(jepa_context * ctx, size_t max_nodes) {
     jepa_mul_mat_prec_f32 = ctx->prec_f32;   // read by jepa_build_linear while this graph is built
     if (max_nodes < 64) max_nodes = 64;
     const size_t mem = ggml_tensor_overhead() * max_nodes + ggml_graph_overhead_custom(max_nodes, false) + 4096;
-    if (ctx->ctx_g) { ggml_free(ctx->ctx_g); ctx->ctx_g = nullptr; }
+    ctx->ctx_g.reset();   // before graph_meta, which its tensors live in, may move
+    ctx->gf = nullptr;
     ctx->graph_meta.resize(mem);
     ggml_init_params ip = { mem, ctx->graph_meta.data(), true };
-    ctx->ctx_g = ggml_init(ip);
-    ctx->gf = ggml_new_graph_custom(ctx->ctx_g, max_nodes, false);
+    ctx->ctx_g.reset(ggml_init(ip));
+    ctx->gf = ggml_new_graph_custom(ctx->ctx_g.get(), max_nodes, false);
     ctx->graph_max_nodes = max_nodes;
 }
 
@@ -310,7 +349,7 @@ bool jepa_graph_validate(jepa_context * ctx) {
 
 bool jepa_graph_alloc(jepa_context * ctx) {
     if (!jepa_graph_validate(ctx)) return false;
-    if (!ggml_gallocr_alloc_graph(ctx->galloc, ctx->gf)) {
+    if (!ggml_gallocr_alloc_graph(ctx->galloc.get(), ctx->gf)) {
         jepa_log("jepa: ggml_gallocr_alloc_graph failed (%d nodes)\n", ggml_graph_n_nodes(ctx->gf));
         return false;
     }
@@ -319,7 +358,7 @@ bool jepa_graph_alloc(jepa_context * ctx) {
 
 int jepa_graph_compute(jepa_context * ctx) {
     auto t0 = std::chrono::steady_clock::now();
-    ggml_status st = ggml_backend_graph_compute(ctx->backend, ctx->gf);
+    ggml_status st = ggml_backend_graph_compute(ctx->backend.get(), ctx->gf);
     auto t1 = std::chrono::steady_clock::now();
     ctx->last_compute_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
     if (st != GGML_STATUS_SUCCESS) {
@@ -586,7 +625,7 @@ static jepa_block_opts encoder_block_opts(const jepa_context * ctx) {
 ggml_tensor * jepa_build_encoder_image(jepa_context * ctx, ggml_tensor * inp, int gh, int gw) {
     const jepa_model * m = ctx->model;
     const jepa_enc_hparams & e = m->hp.enc;
-    ggml_context * g = ctx->ctx_g;
+    ggml_context * g = ctx->ctx_g.get();
     const int64_t D = e.embed_dim;
     const int64_t n_patches = (int64_t) gh * gw;
     const int64_t B = inp->ne[2];      // items in this graph; every tensor below carries them on ne[2]
@@ -699,14 +738,8 @@ static int jepa_encode_image(jepa_context * ctx, const jepa_input * in, jepa_out
                  (long long) n_items, (long long) n_tokens);
         return -1;
     }
-    out->n_tokens = out_rows;
-    out->dim = D;
-    out->data = (float *) malloc((size_t) out_rows * (size_t) D * sizeof(float));
-    if (!out->data) {
-        jepa_log("jepa: could not allocate %.1f MiB for %lld output rows\n",
-                 (double) out_rows * (double) D * sizeof(float) / (1024.0 * 1024.0), (long long) out_rows);
-        return -1;
-    }
+    jepa_rows res;
+    if (!res.alloc(out_rows, D)) return -1;
 
     std::vector<float> chw((size_t) e.in_chans * plane), rows, batch_rows;
     double total_ms = 0;
@@ -725,24 +758,25 @@ static int jepa_encode_image(jepa_context * ctx, const jepa_input * in, jepa_out
         }
 
         jepa_graph_begin(ctx, encoder_graph_nodes(m));
-        ggml_tensor * inp = ggml_new_tensor_3d(ctx->ctx_g, GGML_TYPE_F32, K, n_patches, nb);
+        ggml_tensor * inp = ggml_new_tensor_3d(ctx->ctx_g.get(), GGML_TYPE_F32, K, n_patches, nb);
         ggml_set_name(inp, "patches");
         ggml_set_input(inp);
         ggml_tensor * y = jepa_build_encoder_image(ctx, inp, gh, gw);   // [D, n_tokens, nb]
-        if (!y) { free(out->data); out->data = nullptr; return -1; }
+        if (!y) return -1;
         ggml_build_forward_expand(ctx->gf, y);
-        if (!jepa_graph_alloc(ctx)) { free(out->data); out->data = nullptr; return -1; }
+        if (!jepa_graph_alloc(ctx)) return -1;
         GGML_ASSERT(batch_rows.size() * sizeof(float) == ggml_nbytes(inp));
         GGML_ASSERT(y->type == GGML_TYPE_F32);
         ggml_backend_tensor_set(inp, batch_rows.data(), 0, batch_rows.size() * sizeof(float));
-        if (jepa_graph_compute(ctx) != 0) { free(out->data); out->data = nullptr; return -1; }
+        if (jepa_graph_compute(ctx) != 0) return -1;
         total_ms += ctx->last_compute_ms;
         // y is contiguous [D, n_tokens, nb], i.e. exactly nb * n_tokens rows of D in item order
-        ggml_backend_tensor_get(y, out->data + (size_t) base * n_tokens * D, 0,
+        ggml_backend_tensor_get(y, res.data() + (size_t) base * n_tokens * D, 0,
                                 (size_t) nb * n_tokens * D * sizeof(float));
     }
     ctx->last_batch = (int) bmax;
     ctx->last_compute_ms = total_ms;
+    res.release_to(out);
     return 0;
 }
 
@@ -848,7 +882,7 @@ ggml_tensor * jepa_build_encoder_video(jepa_context * ctx, ggml_tensor * inp,
                                        ggml_tensor * mask, bool hier) {
     const jepa_model * m = ctx->model;
     const jepa_enc_hparams & e = m->hp.enc;
-    ggml_context * g = ctx->ctx_g;
+    ggml_context * g = ctx->ctx_g.get();
     const int64_t D = e.embed_dim;
 
     ggml_tensor * pw = image_path ? m->patch_embed_img_w : m->patch_embed_w;
@@ -975,10 +1009,8 @@ static int jepa_encode_video(jepa_context * ctx, const jepa_input * in, jepa_out
         }
     }
     const int64_t n_clips = in->n_batch;
-    out->n_tokens = n_clips * R;
-    out->dim = D;
-    out->data = (float *) malloc((size_t) out->n_tokens * D * sizeof(float));
-    if (!out->data) return -1;
+    jepa_rows res;
+    if (!res.alloc(n_clips * R, D)) return -1;
 
     // RoPE tables: identical for every clip of this shape, so build them once and upload per graph.
     // A prefix token is not on the grid and the reference never rotates it, so it gets an identity
@@ -1006,33 +1038,34 @@ static int jepa_encode_video(jepa_context * ctx, const jepa_input * in, jepa_out
                       e.patch_size, vs.tubelet, rows, nullptr, nullptr, nullptr);
 
         jepa_graph_begin(ctx, video_graph_nodes(m));
-        ggml_tensor * inp = ggml_new_tensor_2d(ctx->ctx_g, GGML_TYPE_F32, vs.patch_dim, N);
+        ggml_tensor * inp = ggml_new_tensor_2d(ctx->ctx_g.get(), GGML_TYPE_F32, vs.patch_dim, N);
         ggml_set_name(inp, "patches");
         ggml_set_input(inp);
-        ggml_tensor * cos_t = ggml_new_tensor_3d(ctx->ctx_g, GGML_TYPE_F32, hd, 1, R);
-        ggml_tensor * sin_t = ggml_new_tensor_3d(ctx->ctx_g, GGML_TYPE_F32, hd, 1, R);
+        ggml_tensor * cos_t = ggml_new_tensor_3d(ctx->ctx_g.get(), GGML_TYPE_F32, hd, 1, R);
+        ggml_tensor * sin_t = ggml_new_tensor_3d(ctx->ctx_g.get(), GGML_TYPE_F32, hd, 1, R);
         ggml_set_name(cos_t, "rope_cos"); ggml_set_input(cos_t);
         ggml_set_name(sin_t, "rope_sin"); ggml_set_input(sin_t);
         ggml_tensor * mask = nullptr;
         if (!mask_data.empty()) {
-            mask = ggml_new_tensor_2d(ctx->ctx_g, GGML_TYPE_F16, R, R);
+            mask = ggml_new_tensor_2d(ctx->ctx_g.get(), GGML_TYPE_F16, R, R);
             ggml_set_name(mask, "attn_mask");
             ggml_set_input(mask);
         }
         ggml_tensor * y = jepa_build_encoder_video(ctx, inp, cos_t, sin_t, vs.image_path, mask, hier);
-        if (!y) { free(out->data); out->data = nullptr; return -1; }
+        if (!y) return -1;
         ggml_build_forward_expand(ctx->gf, y);
-        if (!jepa_graph_alloc(ctx)) { free(out->data); out->data = nullptr; return -1; }
+        if (!jepa_graph_alloc(ctx)) return -1;
         ggml_backend_tensor_set(inp, rows.data(), 0, rows.size() * sizeof(float));
         ggml_backend_tensor_set(cos_t, rope_cos.data(), 0, rope_cos.size() * sizeof(float));
         ggml_backend_tensor_set(sin_t, rope_sin.data(), 0, rope_sin.size() * sizeof(float));
         if (mask) ggml_backend_tensor_set(mask, mask_data.data(), 0, mask_data.size() * sizeof(ggml_fp16_t));
-        if (jepa_graph_compute(ctx) != 0) { free(out->data); out->data = nullptr; return -1; }
+        if (jepa_graph_compute(ctx) != 0) return -1;
         total_ms += ctx->last_compute_ms;
-        ggml_backend_tensor_get(y, out->data + (size_t) b * R * D, 0, (size_t) R * D * sizeof(float));
+        ggml_backend_tensor_get(y, res.data() + (size_t) b * R * D, 0, (size_t) R * D * sizeof(float));
     }
     ctx->last_batch = 1;      // still one clip per graph, see the note in jepa_encode()
     ctx->last_compute_ms = total_ms;
+    res.release_to(out);
     return 0;
 }
 
@@ -1048,7 +1081,7 @@ static int jepa_encode_video(jepa_context * ctx, const jepa_input * in, jepa_out
 ggml_tensor * jepa_build_head(jepa_context * ctx, ggml_tensor * inp, ggml_tensor ** pooled_out) {
     const jepa_model * m = ctx->model;
     const jepa_enc_hparams & e = m->hp.enc;
-    ggml_context * g = ctx->ctx_g;
+    ggml_context * g = ctx->ctx_g.get();
     const int64_t D = e.embed_dim, N = inp->ne[1];
     const int n_head = e.n_head, hd = e.head_dim();
 
@@ -1088,7 +1121,7 @@ ggml_tensor * jepa_build_head(jepa_context * ctx, ggml_tensor * inp, ggml_tensor
     return logits;
 }
 
-int jepa_head_ex(jepa_context * ctx, const jepa_output * enc, jepa_output * pooled, jepa_output * logits) {
+int jepa_head_ex(jepa_context * ctx, const jepa_output * enc, jepa_output * pooled, jepa_output * logits) try {
     if (!ctx || !enc || !enc->data || enc->n_tokens <= 0) return -1;
     const jepa_model * m = ctx->model;
     if (!m->hp.head.present || m->hp.head.kind != "attentive_pool") {
@@ -1106,7 +1139,7 @@ int jepa_head_ex(jepa_context * ctx, const jepa_output * enc, jepa_output * pool
     }
     const int64_t D = enc->dim, N = enc->n_tokens;
     jepa_graph_begin(ctx, (size_t) m->hp.head.n_pool_layers * 64 + 128);
-    ggml_tensor * inp = ggml_new_tensor_2d(ctx->ctx_g, GGML_TYPE_F32, D, N);
+    ggml_tensor * inp = ggml_new_tensor_2d(ctx->ctx_g.get(), GGML_TYPE_F32, D, N);
     ggml_set_name(inp, "tokens");
     ggml_set_input(inp);
     ggml_tensor * pooled_t = nullptr;
@@ -1117,24 +1150,20 @@ int jepa_head_ex(jepa_context * ctx, const jepa_output * enc, jepa_output * pool
     if (!jepa_graph_alloc(ctx)) return -1;
     ggml_backend_tensor_set(inp, enc->data, 0, (size_t) D * N * sizeof(float));
     if (jepa_graph_compute(ctx) != 0) return -1;
+    // both or neither: a failure hands back no half-filled pair
+    jepa_rows pooled_rows, logits_rows;
+    if (pooled && !pooled_rows.alloc(1, D)) return -1;
+    if (logits && !logits_rows.alloc(1, logits_t->ne[0])) return -1;
     if (pooled) {
-        pooled->n_tokens = 1; pooled->dim = D;
-        pooled->data = (float *) malloc((size_t) D * sizeof(float));
-        if (!pooled->data) return -1;
-        ggml_backend_tensor_get(pooled_t, pooled->data, 0, (size_t) D * sizeof(float));
+        ggml_backend_tensor_get(pooled_t, pooled_rows.data(), 0, pooled_rows.n_bytes());
+        pooled_rows.release_to(pooled);
     }
     if (logits) {
-        logits->n_tokens = 1; logits->dim = logits_t->ne[0];
-        logits->data = (float *) malloc((size_t) logits_t->ne[0] * sizeof(float));
-        if (!logits->data) {
-            // nothing is returned on failure: hand back no half-filled output to leak
-            if (pooled && pooled->data) { free(pooled->data); pooled->data = nullptr; pooled->n_tokens = 0; pooled->dim = 0; }
-            return -1;
-        }
-        ggml_backend_tensor_get(logits_t, logits->data, 0, (size_t) logits_t->ne[0] * sizeof(float));
+        ggml_backend_tensor_get(logits_t, logits_rows.data(), 0, logits_rows.n_bytes());
+        logits_rows.release_to(logits);
     }
     return 0;
-}
+} JEPA_API_CATCH(-1)
 
 // ---------------------------------------------------------------------------------------------
 // small host helpers for the classification tools
@@ -1149,7 +1178,7 @@ void jepa_softmax(const float * logits, int n, float * probs) {
     for (int i = 0; i < n; i++) probs[i] *= inv;
 }
 
-int jepa_top_k(const float * logits, int n, int k, int32_t * idx) {
+int jepa_top_k(const float * logits, int n, int k, int32_t * idx) try {
     if (n <= 0 || k <= 0 || !logits || !idx) return 0;
     if (k > n) k = n;
     std::vector<int32_t> order(n);
@@ -1158,7 +1187,7 @@ int jepa_top_k(const float * logits, int n, int k, int32_t * idx) {
                       [&](int32_t a, int32_t b) { return logits[a] != logits[b] ? logits[a] > logits[b] : a < b; });
     for (int i = 0; i < k; i++) idx[i] = order[i];
     return k;
-}
+} JEPA_API_CATCH(0)
 
 int64_t jepa_token_grid(const jepa_model * model, int n_frames, int height, int width, int * gt, int * gh, int * gw) {
     // 0 is this function's "not encodable", and a non-positive extent is exactly that
@@ -1215,7 +1244,7 @@ static bool encode_input_ok(const jepa_model * m, const jepa_input * in) {
     return true;
 }
 
-int jepa_encode(jepa_context * ctx, const jepa_input * in, jepa_output * out) {
+int jepa_encode(jepa_context * ctx, const jepa_input * in, jepa_output * out) try {
     if (!ctx || !in || !out || !in->data) return -1;
     const jepa_model * m = ctx->model;
     if (!encode_input_ok(m, in)) return -1;
@@ -1241,9 +1270,9 @@ int jepa_encode(jepa_context * ctx, const jepa_input * in, jepa_output * out) {
             jepa_log("jepa: jepa_encode: family '%s' is not implemented\n", m->hp.family_str.c_str());
             return -1;
     }
-}
+} JEPA_API_CATCH(-1)
 
-int jepa_encode_hier(jepa_context * ctx, const jepa_input * in, jepa_output * out) {
+int jepa_encode_hier(jepa_context * ctx, const jepa_input * in, jepa_output * out) try {
     if (!ctx || !in || !out || !in->data) return -1;
     const jepa_model * m = ctx->model;
     if (m->hp.family != JEPA_FAMILY_VJEPA2_1 || jepa_model_n_hier(m) == 0) {
@@ -1254,12 +1283,12 @@ int jepa_encode_hier(jepa_context * ctx, const jepa_input * in, jepa_output * ou
     if (!encode_input_ok(m, in)) return -1;
     out->data = nullptr; out->n_tokens = 0; out->dim = 0;
     return jepa_encode_video(ctx, in, out, /*hier=*/true);
-}
+} JEPA_API_CATCH(-1)
 
 // ---------------------------------------------------------------------------------------------
 // pooling / projector
 // ---------------------------------------------------------------------------------------------
-int jepa_pool_mean(const jepa_model * model, const jepa_output * enc, jepa_output * out) {
+int jepa_pool_mean(const jepa_model * model, const jepa_output * enc, jepa_output * out) try {
     if (!model || !enc || !out || !enc->data) return -1;
     const int64_t skip = jepa_model_n_prefix_tokens(model);
     const int64_t D = enc->dim, n = enc->n_tokens - skip;
@@ -1271,20 +1300,19 @@ int jepa_pool_mean(const jepa_model * model, const jepa_output * enc, jepa_outpu
         return -1;
     }
     if (n <= 0) return -1;
-    out->n_tokens = 1;
-    out->dim = D;
-    out->data = (float *) calloc((size_t) D, sizeof(float));
-    if (!out->data) return -1;
+    jepa_rows mean;
+    if (!mean.alloc(1, D)) return -1;
     std::vector<double> acc((size_t) D, 0.0);
     for (int64_t i = skip; i < enc->n_tokens; i++) {
         const float * row = enc->data + i * D;
         for (int64_t d = 0; d < D; d++) acc[d] += row[d];
     }
-    for (int64_t d = 0; d < D; d++) out->data[d] = (float) (acc[d] / (double) n);
+    for (int64_t d = 0; d < D; d++) mean.data()[d] = (float) (acc[d] / (double) n);
+    mean.release_to(out);
     return 0;
-}
+} JEPA_API_CATCH(-1)
 
-int jepa_pool_cls(const jepa_model * model, const jepa_output * enc, jepa_output * out) {
+int jepa_pool_cls(const jepa_model * model, const jepa_output * enc, jepa_output * out) try {
     if (!model || !enc || !out || !enc->data) return -1;
     if (!model->hp.enc.cls_token) {
         jepa_log("jepa: jepa_pool_cls: model has no CLS token\n");
@@ -1295,15 +1323,10 @@ int jepa_pool_cls(const jepa_model * model, const jepa_output * enc, jepa_output
                  (long long) enc->n_tokens, (long long) enc->dim);
         return -1;
     }
-    out->n_tokens = 1;
-    out->dim = enc->dim;
-    out->data = (float *) malloc((size_t) enc->dim * sizeof(float));
-    if (!out->data) return -1;
-    memcpy(out->data, enc->data, (size_t) enc->dim * sizeof(float));
-    return 0;
-}
+    return jepa_output_copy(out, enc->data, 1, enc->dim);
+} JEPA_API_CATCH(-1)
 
-int jepa_lewm_project_rows(jepa_context * ctx, const float * cls_rows, int n_rows, jepa_output * out) {
+int jepa_lewm_project_rows(jepa_context * ctx, const float * cls_rows, int n_rows, jepa_output * out) try {
     if (!ctx || !cls_rows || !out || n_rows <= 0) return -1;
     const jepa_model * m = ctx->model;
     if (!m->proj0_w || !m->proj2_w) {
@@ -1316,22 +1339,17 @@ int jepa_lewm_project_rows(jepa_context * ctx, const float * cls_rows, int n_row
         return -1;
     }
     jepa_graph_begin(ctx, 64);
-    ggml_tensor * inp = ggml_new_tensor_2d(ctx->ctx_g, GGML_TYPE_F32, D, n_rows);
+    ggml_tensor * inp = ggml_new_tensor_2d(ctx->ctx_g.get(), GGML_TYPE_F32, D, n_rows);
     ggml_set_input(inp);
-    ggml_tensor * y = jepa_build_mlp2(ctx->ctx_g, inp, m->proj0_w, m->proj0_b, m->proj2_w, m->proj2_b, m->hp.enc.proj_act);
+    ggml_tensor * y = jepa_build_mlp2(ctx->ctx_g.get(), inp, m->proj0_w, m->proj0_b, m->proj2_w, m->proj2_b, m->hp.enc.proj_act);
     ggml_set_output(y);
     std::vector<float> res;
     if (jepa_graph_run(ctx, inp, cls_rows, (size_t) D * n_rows * sizeof(float), y, res) != 0) return -1;
-    out->n_tokens = n_rows;
-    out->dim = y->ne[0];
-    out->data = (float *) malloc(res.size() * sizeof(float));
-    if (!out->data) return -1;
-    memcpy(out->data, res.data(), res.size() * sizeof(float));
-    return 0;
-}
+    return jepa_output_copy(out, res.data(), n_rows, y->ne[0]);
+} JEPA_API_CATCH(-1)
 
 int jepa_lewm_project(jepa_context * ctx, const jepa_output * enc, jepa_output * out) {
-    if (!ctx || !enc || !enc->data || enc->n_tokens < 1) return -1;
+    if (!ctx || !enc || !enc->data || !out || enc->n_tokens < 1) return -1;
     if (!ctx->model->hp.enc.cls_token) {
         jepa_log("jepa: jepa_lewm_project: model has no CLS token\n");
         return -1;

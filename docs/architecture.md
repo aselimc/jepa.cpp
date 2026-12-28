@@ -401,6 +401,13 @@ resized intermediate, so in terms of the input it is an aspect-ratio limit of 64
 — about 1337:1 for a 224-pixel model and 350:1 for V-JEPA 2.1 at 438 — and a refusal names the input
 geometry and the bound.
 
+**What cannot be served.** No C++ exception crosses the C API: every entry point that can allocate
+is closed by `JEPA_API_CATCH` (`src/core/api-guard.h`), which turns running out of memory into a
+message and the entry point's error value, and everything held at that moment is owned by an object
+that releases it. A NULL handle or buffer is refused, and a NULL model has no properties.
+`tests/test-alloc-failure.cpp` makes every allocation of every operation fail in turn. What stays
+out of reach is an allocation ggml makes for itself: ggml aborts when that fails.
+
 **Thread contract.** Stated in full in [`include/jepa.h`](api.md) and checked by
 `tests/test-threads.cpp`: a `jepa_model` is immutable after load and may be shared by any number of
 threads; a `jepa_context` belongs to one thread; `jepa_error_reset` / `jepa_error_text` are

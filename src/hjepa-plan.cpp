@@ -26,6 +26,7 @@
 // small chunks, one tape each, across the context's threads. A sample's arithmetic does not depend
 // on which chunk or thread it lands in: the result is deterministic for any thread count.
 #include "predictor-internal.h"
+#include "core/api-guard.h"
 
 #include <algorithm>
 #include <atomic>
@@ -33,8 +34,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <exception>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <random>
 #include <string>
 #include <thread>
@@ -813,6 +816,36 @@ static void chunk_cost(const plan_model & pm, const cost_spec & cs, const float 
 // that a tape (every activation of every step, kept for the backward pass) stays a few MiB.
 const int PLAN_CHUNK = 8;
 
+// Run fn(0) .. fn(n - 1) on up to `n_threads` threads, the calling one included. The first exception
+// any of them throws is rethrown here once all have stopped: one leaving a std::thread would end the
+// process. A thread the system refuses to start is not an error, the others take its share.
+template <typename Fn>
+static void parallel_for(int n, int n_threads, const Fn & fn) {
+    std::atomic<int> next{0};
+    std::exception_ptr error;
+    std::mutex error_mutex;
+    auto work = [&]() noexcept {
+        try {
+            for (int i = next.fetch_add(1); i < n; i = next.fetch_add(1)) fn(i);
+        } catch (...) {
+            next.store(n);   // the result is lost either way: hand out no more work
+            const std::lock_guard<std::mutex> lock(error_mutex);
+            if (!error) error = std::current_exception();
+        }
+    };
+    const int n_workers = std::max(0, std::min(n_threads, n) - 1);
+    std::vector<std::thread> pool;
+    pool.reserve((size_t) n_workers);
+    try {
+        for (int i = 0; i < n_workers; i++) pool.emplace_back(work);
+    } catch (const std::exception &) {
+        // carry on with the threads that did start
+    }
+    work();
+    for (std::thread & th : pool) th.join();
+    if (error) std::rethrow_exception(error);
+}
+
 static void batch_cost(const plan_model & pm, const cost_spec & cs, const float * actions, int n_samples,
                        float * costs, float * grad, int n_threads) {
     const level_w & L = pm.levels[(size_t) cs.level - 1];
@@ -821,20 +854,10 @@ static void batch_cost(const plan_model & pm, const cost_spec & cs, const float 
     // depend on its chunk, so this changes the speed and nothing else
     const int chunk = std::max(1, std::min(PLAN_CHUNK, (n_samples + std::max(1, n_threads) - 1) / std::max(1, n_threads)));
     const int n_chunks = (n_samples + chunk - 1) / chunk;
-    std::atomic<int> next{0};
-    auto work = [&]() {
-        for (;;) {
-            const int c = next.fetch_add(1);
-            if (c >= n_chunks) return;
-            const int r0 = c * chunk, n = std::min(chunk, n_samples - r0);
-            chunk_cost(pm, cs, actions + (size_t) r0 * row, n, costs + r0, grad ? grad + (size_t) r0 * row : nullptr, nullptr);
-        }
-    };
-    const int nt = std::max(1, std::min(n_threads, n_chunks));
-    std::vector<std::thread> pool;
-    for (int i = 1; i < nt; i++) pool.emplace_back(work);
-    work();
-    for (std::thread & th : pool) th.join();
+    parallel_for(n_chunks, n_threads, [&](int c) {
+        const int r0 = c * chunk, n = std::min(chunk, n_samples - r0);
+        chunk_cost(pm, cs, actions + (size_t) r0 * row, n, costs + r0, grad ? grad + (size_t) r0 * row : nullptr, nullptr);
+    });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1087,7 +1110,7 @@ extern "C" jepa_hjepa_level_plan jepa_hjepa_level_plan_default(void) {
 
 extern "C" int jepa_hjepa_plan_cost(jepa_context * ctx, int level, const float * state, const jepa_hjepa_goal * goal,
                                     const jepa_hjepa_level_plan * plan, const float * actions, int n_samples,
-                                    int horizon, float * costs, float * grad) {
+                                    int horizon, float * costs, float * grad) try {
     if (!ctx || !state || !goal || !actions || !costs || n_samples < 1) return -1;
     std::shared_ptr<plan_model> pm = plan_model_of(ctx, "jepa_hjepa_plan_cost");
     if (!pm) return -1;
@@ -1095,11 +1118,11 @@ extern "C" int jepa_hjepa_plan_cost(jepa_context * ctx, int level, const float *
     if (!check_spec(*pm, cs, "jepa_hjepa_plan_cost")) return -1;
     batch_cost(*pm, cs, actions, n_samples, costs, grad, ctx->n_threads);
     return 0;
-}
+} JEPA_API_CATCH(-1)
 
 extern "C" int jepa_hjepa_solve(jepa_context * ctx, int level, const float * state, const jepa_hjepa_goal * goal,
                                 const jepa_hjepa_level_plan * plan, jepa_randn_fn randn, void * randn_user,
-                                float * actions, float * states, float * cost, int * iters) {
+                                float * actions, float * states, float * cost, int * iters) try {
     if (!ctx || !state || !goal || !plan || !actions) return -1;
     std::shared_ptr<plan_model> pm = plan_model_of(ctx, "jepa_hjepa_solve");
     if (!pm) return -1;
@@ -1116,10 +1139,10 @@ extern "C" int jepa_hjepa_solve(jepa_context * ctx, int level, const float * sta
     if (cost) *cost = r.cost;
     if (iters) *iters = r.iters;
     return 0;
-}
+} JEPA_API_CATCH(-1)
 
 extern "C" int jepa_hjepa_horizons(const jepa_model * model, const jepa_hjepa_level_plan * levels, int n_levels,
-                                   int replanning_interval, int eval_budget, int steps_taken, int * horizons) {
+                                   int replanning_interval, int eval_budget, int steps_taken, int * horizons) try {
     if (!model || !levels || !horizons || !model->hp.hjepa.present) return -1;
     if (n_levels != (int) model->hp.hjepa.levels.size() || replanning_interval < 1 || eval_budget < 1 || steps_taken < 0) {
         jepa_log("jepa: jepa_hjepa_horizons: need one plan per level (%zu), a positive replanning interval and budget, "
@@ -1159,12 +1182,12 @@ extern "C" int jepa_hjepa_horizons(const jepa_model * model, const jepa_hjepa_le
         above = std::move(s);
     }
     return 0;
-}
+} JEPA_API_CATCH(-1)
 
 // HierarchicalSolver.solve: top-down, each planned level's first prediction(s) the goal of the next.
 extern "C" int jepa_hjepa_plan(jepa_context * ctx, const float * const * states, const float * const * goals,
                                const jepa_hjepa_level_plan * levels, int n_levels, jepa_randn_fn randn,
-                               void * randn_user, float * actions, jepa_hjepa_plan_info * info) {
+                               void * randn_user, float * actions, jepa_hjepa_plan_info * info) try {
     if (!ctx || !states || !goals || !levels || !actions) return -1;
     std::shared_ptr<plan_model> pm = plan_model_of(ctx, "jepa_hjepa_plan");
     if (!pm) return -1;
@@ -1253,4 +1276,4 @@ extern "C" int jepa_hjepa_plan(jepa_context * ctx, const float * const * states,
     // level 1 always plans, so `upper` now holds its result
     memcpy(actions, upper.actions.data(), upper.actions.size() * sizeof(float));
     return 0;
-}
+} JEPA_API_CATCH(-1)

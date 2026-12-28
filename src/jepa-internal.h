@@ -20,6 +20,8 @@
 #include "ggml-cpu.h"
 #include "gguf.h"
 
+#include "core/handles.h"
+
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -33,8 +35,8 @@
 #define JEPA_VERSION "0.1.0-dev"
 #endif
 
-// Log helper (stderr).
-void jepa_log(const char * fmt, ...);
+// Log helper: stderr, plus the calling thread's jepa_error_text() buffer. Safe in a catch handler.
+void jepa_log(const char * fmt, ...) noexcept;
 
 // ---------------------------------------------------------------------------------------------
 // 0. devices (docs/architecture.md "GPU backend")
@@ -255,11 +257,12 @@ struct jepa_model {
     std::string   path;
     jepa_hparams  hp;
 
-    ggml_backend_t        backend = nullptr;   // backend the weights live on (CPU or a GPU)
+    // released in reverse order: the weights, their metadata, then the backend they were allocated on
+    jepa_backend_ptr      backend;             // backend the weights live on (CPU or a GPU)
     ggml_backend_dev_t    dev     = nullptr;   // its device (for supports_op / names); null = CPU
     int                   device  = -1;        // -1 = CPU, else the n-th GPU of the ggml registry
-    ggml_context        * ctx_w   = nullptr;   // holds the tensor metadata (no_alloc)
-    ggml_backend_buffer_t buf_w   = nullptr;   // the weight bytes
+    jepa_ggml_context_ptr   ctx_w;             // holds the tensor metadata (no_alloc)
+    jepa_backend_buffer_ptr buf_w;             // the weight bytes
     std::map<std::string, ggml_tensor *> tensors;   // every GGUF tensor by name
     size_t n_bytes_weights = 0;
 
@@ -306,14 +309,14 @@ struct jepa_context {
     jepa_model *        model   = nullptr;
     jepa_context_params params;
     int                 n_threads = 1;
-    ggml_backend_t      backend = nullptr;   // compute backend; always the model's device
+    jepa_backend_ptr    backend;             // compute backend; always the model's device
     ggml_backend_dev_t  dev     = nullptr;   // its device (null = CPU)
     bool                is_gpu  = false;     // shorthand for model->device >= 0
     bool                validate_graph = false;  // check every node against dev supports_op
     bool                prec_f32 = false;    // GGML_PREC_F32 on every mul_mat (GPU default: true)
-    ggml_gallocr_t      galloc  = nullptr;   // graph allocator, reused across runs
+    jepa_gallocr_ptr    galloc;              // graph allocator, reused across runs
     std::vector<uint8_t> graph_meta;         // memory for the graph ggml_context
-    ggml_context *      ctx_g   = nullptr;   // current graph context (rebuilt per run)
+    jepa_ggml_context_ptr ctx_g;             // current graph context (rebuilt per run)
     ggml_cgraph *       gf      = nullptr;   // current graph
     size_t              graph_max_nodes = 0;
     double              last_compute_ms = 0; // wall time of the last ggml_backend_graph_compute

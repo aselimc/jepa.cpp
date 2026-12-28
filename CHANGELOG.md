@@ -20,6 +20,10 @@ across releases.
 
 ### Fixed
 
+- A NULL `jepa_model` crashed the `jepa_model_*` getters, although the header promises that NULL is defined everywhere. They
+  now return 0, false or NULL, and -1 for `jepa_model_file_type`. A NULL path or size pointer in `jepa_load_image_rgb` is refused.
+- Running out of memory inside the library is an error return with a message. The C++ exception used to leave the C API and end the
+  process, from the planner's worker threads as well. The new `alloc-failure` suite fails every allocation of every operation in turn.
 - The model cards of V-JEPA 2 ViT-g/16 and V-JEPA 2-AC show their parity figures; every file had a dash. ViT-g/16 is now
   measured at q4_0 too, the f32 figures quote the worst sample, and the AC q8_0 file is no longer labelled below the bar.
 

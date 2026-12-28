@@ -39,7 +39,7 @@ static void report(const char * what, bool ok, const char * note = "") {
 static bool build_roll_graph(jepa_context * ctx, bool contiguous) {
     const int64_t D = 64, H = 4, N = 32;
     jepa_graph_begin(ctx, 64);
-    ggml_context * g = ctx->ctx_g;
+    ggml_context * g = ctx->ctx_g.get();
     ggml_tensor * base = ggml_new_tensor_3d(g, GGML_TYPE_F32, contiguous ? D : 3 * D, H, N);
     ggml_set_input(base);
     ggml_tensor * x = contiguous

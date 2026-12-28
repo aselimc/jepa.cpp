@@ -35,6 +35,8 @@
 // attention never mixes them and one call scores K sequences; on the CPU at f32 that is bit-identical
 // to K sequential calls (tests/test-predictor.cpp gates it).
 #include "predictor-internal.h"
+#include "core/api-guard.h"
+#include "core/output.h"
 
 #include <cmath>
 #include <cstdlib>
@@ -88,7 +90,7 @@ ggml_tensor * jepa_build_ac(jepa_context * ctx, ggml_tensor * shared, ggml_tenso
                             ggml_tensor * mask, ggml_tensor * cos_t, ggml_tensor * sin_t, int n_out) {
     const jepa_model * m = ctx->model;
     const jepa_pred_hparams & p = m->hp.pred;
-    ggml_context * g = ctx->ctx_g;
+    ggml_context * g = ctx->ctx_g.get();
     const int64_t Dp = p.embed_dim;
     const int64_t HW = (int64_t) p.grid_size * p.grid_size;
     const int64_t K = p.n_cond_tokens;
@@ -357,7 +359,7 @@ static int ac_predict_split(jepa_context * ctx, ggml_tensor * shared_dev, const 
 
     const size_t nodes = (size_t) p.n_layer * 128 + 512;
     jepa_graph_begin(ctx, nodes);
-    ggml_context * g = ctx->ctx_g;
+    ggml_context * g = ctx->ctx_g.get();
     // The shared prefix is either a tensor the caller already owns on the device (a cached context
     // handle) or a graph input filled from `shared_rows`.
     ggml_tensor * shared = shared_dev;
@@ -405,11 +407,10 @@ static int ac_predict_split(jepa_context * ctx, ggml_tensor * shared_dev, const 
     ggml_backend_tensor_set(sin_t, sinv.data(), 0, sinv.size() * sizeof(float));
     if (jepa_graph_compute(ctx) != 0) return -1;
 
-    out->n_tokens = (int64_t) n_out * HW * B;
-    out->dim = y->ne[0];
-    out->data = (float *) malloc(ggml_nbytes(y));
-    if (!out->data) return -1;
-    ggml_backend_tensor_get(y, out->data, 0, ggml_nbytes(y));
+    jepa_rows res;
+    if (!res.alloc((int64_t) n_out * HW * B, y->ne[0])) return -1;
+    ggml_backend_tensor_get(y, res.data(), 0, res.n_bytes());
+    res.release_to(out);
     return 0;
 }
 
@@ -431,14 +432,14 @@ static int ac_entry(jepa_context * ctx, const float * context, int n_frames, int
 }
 
 extern "C" int jepa_ac_predict(jepa_context * ctx, const float * context, int n_frames, int n_batch,
-                               const float * actions, const float * states, jepa_output * out) {
+                               const float * actions, const float * states, jepa_output * out) try {
     return ac_entry(ctx, context, n_frames, n_batch, actions, states, false, out, "jepa_ac_predict");
-}
+} JEPA_API_CATCH(-1)
 
 extern "C" int jepa_ac_predict_all(jepa_context * ctx, const float * context, int n_frames, int n_batch,
-                                   const float * actions, const float * states, jepa_output * out) {
+                                   const float * actions, const float * states, jepa_output * out) try {
     return ac_entry(ctx, context, n_frames, n_batch, actions, states, true, out, "jepa_ac_predict_all");
-}
+} JEPA_API_CATCH(-1)
 
 // ---------------------------------------------------------------------------------------------
 // rollout
@@ -554,7 +555,7 @@ static int ac_rollout(jepa_context * ctx, ggml_tensor * seed_dev, const float * 
                 tail_ptr = tail_buf.data();
             }
         }
-        jepa_output step_out = {};
+        jepa_owned_output step_out;
         if (ac_predict_split(ctx, seed_dev, seed_rows, n_seed, tail_ptr, (int) n_tail, n_cand,
                              act_buf.data(), st_buf.data(), 1, &step_out) != 0) {
             return -1;
@@ -570,7 +571,6 @@ static int ac_rollout(jepa_context * ctx, ggml_tensor * seed_dev, const float * 
                        (size_t) per_frame * sizeof(float));
             }
         }
-        free(step_out.data);
     }
     ctx->last_compute_ms = total_ms;
     return 0;
@@ -579,12 +579,12 @@ static int ac_rollout(jepa_context * ctx, ggml_tensor * seed_dev, const float * 
 extern "C" int jepa_ac_rollout_ex(jepa_context * ctx, const float * context, int n_seed,
                                   const float * seed_actions, const float * seed_states,
                                   const float * actions, const float * states,
-                                  int n_cand, int horizon, float * out) {
+                                  int n_cand, int horizon, float * out) try {
     if (!ctx || !context || !seed_states || !actions || !out) return -1;
     if (!ac_check(ctx, "jepa_ac_rollout_ex")) return -1;
     return ac_rollout(ctx, nullptr, context, n_seed, seed_actions, seed_states, actions, states,
                       n_cand, horizon, out, "jepa_ac_rollout_ex");
-}
+} JEPA_API_CATCH(-1)
 
 extern "C" int jepa_ac_rollout(jepa_context * ctx, const float * context, int n_seed,
                                const float * seed_states, const float * actions, const float * states,
@@ -594,7 +594,7 @@ extern "C" int jepa_ac_rollout(jepa_context * ctx, const float * context, int n_
 }
 
 // ---------------------------------------------------------------------------------------------
-// cached context (plan item 7.2)
+// cached context
 // ---------------------------------------------------------------------------------------------
 // A planner encodes once and then scores thousands of candidate action sequences against that one
 // encode, over many CEM iterations and many receding-horizon steps. The observed frames are the same
@@ -603,8 +603,8 @@ extern "C" int jepa_ac_rollout(jepa_context * ctx, const float * context, int n_
 // on them once per graph instead of K times.
 struct jepa_ac_context {
     jepa_context *        owner   = nullptr;
-    ggml_context *        ctx     = nullptr;   // tensor metadata (no_alloc)
-    ggml_backend_buffer_t buf     = nullptr;   // the latent bytes, on the compute device
+    jepa_ggml_context_ptr   ctx;               // tensor metadata (no_alloc)
+    jepa_backend_buffer_ptr buf;               // the latent bytes, on the compute device
     ggml_tensor *         slab    = nullptr;   // [enc_dim, cap*HW] F32
     ggml_tensor *         view    = nullptr;   // [enc_dim, n_frames*HW, 1] over the used part
     int                   n_frames = 0;
@@ -627,7 +627,7 @@ static void ac_ctx_review(jepa_ac_context * h) {
     const int64_t D = h->owner->model->hp.enc.embed_dim;
     const int64_t rows = (int64_t) h->n_frames * HW;
     if (!h->view) {
-        h->view = ggml_view_3d(h->ctx, h->slab, D, rows, 1,
+        h->view = ggml_view_3d(h->ctx.get(), h->slab, D, rows, 1,
                                h->slab->nb[1], h->slab->nb[1] * rows, 0);
         return;
     }
@@ -637,7 +637,7 @@ static void ac_ctx_review(jepa_ac_context * h) {
 }
 
 extern "C" jepa_ac_context * jepa_ac_context_new(jepa_context * ctx, const float * latents, int n_frames,
-                                                 const float * actions, const float * states) {
+                                                 const float * actions, const float * states) try {
     if (!ctx || !latents || !states || n_frames <= 0) return nullptr;
     if (!ac_check(ctx, "jepa_ac_context_new")) return nullptr;
     const jepa_model * m = ctx->model;
@@ -659,7 +659,7 @@ extern "C" jepa_ac_context * jepa_ac_context_new(jepa_context * ctx, const float
         return nullptr;
     }
 
-    jepa_ac_context * h = new jepa_ac_context();
+    auto h = std::make_unique<jepa_ac_context>();
     h->owner = ctx;
     h->cap = cap;
     h->n_frames = n_frames;
@@ -667,35 +667,28 @@ extern "C" jepa_ac_context * jepa_ac_context_new(jepa_context * ctx, const float
     // headroom is for the ggml_context's own bookkeeping, not for growth — nothing below allocates
     // per frame, which is the point (see ac_ctx_review).
     ggml_init_params ip = { ggml_tensor_overhead() * 8, nullptr, true };
-    h->ctx = ggml_init(ip);
-    if (!h->ctx) { delete h; return nullptr; }
-    h->slab = ggml_new_tensor_2d(h->ctx, GGML_TYPE_F32, D, (int64_t) cap * HW);
+    h->ctx.reset(ggml_init(ip));
+    if (!h->ctx) return nullptr;
+    h->slab = ggml_new_tensor_2d(h->ctx.get(), GGML_TYPE_F32, D, (int64_t) cap * HW);
     ggml_set_name(h->slab, "ac_cached_context");
-    h->buf = ggml_backend_alloc_ctx_tensors(h->ctx, ctx->backend);
+    h->buf.reset(ggml_backend_alloc_ctx_tensors(h->ctx.get(), ctx->backend.get()));
     if (!h->buf) {
         jepa_log("jepa: jepa_ac_context_new: cannot allocate %.1f MiB on %s\n",
                  bytes / (1024.0 * 1024.0), jepa_model_device_name(m));
-        ggml_free(h->ctx);
-        delete h;
         return nullptr;
     }
     ggml_backend_tensor_set(h->slab, latents, 0, (size_t) n_frames * HW * D * sizeof(float));
-    ac_ctx_review(h);
+    ac_ctx_review(h.get());
     h->actions.assign((size_t) cap * p.action_dim, 0.0f);
     h->states.assign((size_t) cap * p.state_dim, 0.0f);
     memcpy(h->states.data(), states, (size_t) n_frames * p.state_dim * sizeof(float));
     if (actions && n_frames > 1) {
         memcpy(h->actions.data(), actions, (size_t) (n_frames - 1) * p.action_dim * sizeof(float));
     }
-    return h;
-}
+    return h.release();
+} JEPA_API_CATCH(nullptr)
 
-extern "C" void jepa_ac_context_free(jepa_ac_context * h) {
-    if (!h) return;
-    if (h->buf) ggml_backend_buffer_free(h->buf);
-    if (h->ctx) ggml_free(h->ctx);
-    delete h;
-}
+extern "C" void jepa_ac_context_free(jepa_ac_context * h) { delete h; }
 
 extern "C" int jepa_ac_context_n_frames(const jepa_ac_context * h) { return h ? h->n_frames : 0; }
 extern "C" int jepa_ac_context_capacity(const jepa_ac_context * h) { return h ? h->cap : 0; }
@@ -723,7 +716,7 @@ extern "C" int jepa_ac_context_update(jepa_ac_context * h, const float * latents
     return 0;
 }
 
-extern "C" int jepa_ac_context_trim(jepa_ac_context * h, int n_keep) {
+extern "C" int jepa_ac_context_trim(jepa_ac_context * h, int n_keep) try {
     if (!h || n_keep <= 0) return -1;
     if (n_keep >= h->n_frames) return 0;
     const jepa_model * m = h->owner->model;
@@ -744,11 +737,11 @@ extern "C" int jepa_ac_context_trim(jepa_ac_context * h, int n_keep) {
     h->n_frames = n_keep;
     ac_ctx_review(h);
     return 0;
-}
+} JEPA_API_CATCH(-1)
 
 extern "C" int jepa_ac_rollout_cached(jepa_context * ctx, jepa_ac_context * h,
                                       const float * actions, const float * states,
-                                      int n_cand, int horizon, float * out) {
+                                      int n_cand, int horizon, float * out) try {
     if (!ctx || !h || !actions || !out) return -1;
     if (!ac_check(ctx, "jepa_ac_rollout_cached")) return -1;
     if (h->owner != ctx) {
@@ -756,15 +749,13 @@ extern "C" int jepa_ac_rollout_cached(jepa_context * ctx, jepa_ac_context * h,
                  "latents live on that context's device\n");
         return -1;
     }
-    const jepa_pred_hparams & p = ctx->model->hp.pred;
     return ac_rollout(ctx, h->view, nullptr, h->n_frames,
                       h->n_frames > 1 ? h->actions.data() : nullptr, h->states.data(),
                       actions, states, n_cand, horizon, out, "jepa_ac_rollout_cached");
-    (void) p;
-}
+} JEPA_API_CATCH(-1)
 
 // ---------------------------------------------------------------------------------------------
-// CEM planner (plan item 7.2)
+// CEM planner
 // ---------------------------------------------------------------------------------------------
 // A line-for-line port of notebooks/utils/mpc_utils.py::cem (:28-163), the loop V-JEPA 2-AC's paper
 // plans with. Per iteration it samples `samples` action trajectories from a diagonal Gaussian, rolls
@@ -828,7 +819,7 @@ struct cem_rng {
 
 extern "C" int jepa_ac_plan(jepa_context * ctx, jepa_ac_context * handle, const float * goal,
                             const jepa_ac_cem_params * params, const float * noise,
-                            float * out_actions, float * out_energy) {
+                            float * out_actions, float * out_energy) try {
     if (!ctx || !handle || !goal || !params || !out_actions) return -1;
     if (!ac_check(ctx, "jepa_ac_plan")) return -1;
     const jepa_model * m = ctx->model;
@@ -943,4 +934,4 @@ extern "C" int jepa_ac_plan(jepa_context * ctx, jepa_ac_context * handle, const 
         a[6] = fabsf(g) < q.round_gripper ? 0.0f : g;
     }
     return 0;
-}
+} JEPA_API_CATCH(-1)

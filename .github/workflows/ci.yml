@@ -16,9 +16,10 @@ concurrency:
 
 jobs:
   # Build and run the suites that need no weights. On a checkout with no GGUFs the CMake asset gates
-  # register four: `ops` (3-D RoPE against generated vectors plus the block-causal mask), `attn`
+  # register five: `ops` (3-D RoPE against generated vectors plus the block-causal mask), `attn`
   # (flash vs naive attention against a double-precision reference), `errors` (the loader's and the
-  # API's failure paths, on GGUFs it forges itself) and `threads` (the thread contract). Everything
+  # API's failure paths, on GGUFs it forges itself), `alloc-failure` (every allocation of every
+  # operation failing in turn) and `threads` (the thread contract). Everything
   # else needs a model file and belongs to the `parity` job below.
   build-test-linux:
     name: linux ${{ matrix.os }}
@@ -122,8 +123,8 @@ jobs:
           Write-Host "exit code: $LASTEXITCODE"
           exit $LASTEXITCODE
 
-  # ASAN + UBSAN over the model-free suites. On a checkout with no GGUFs that is now four: `ops` and
-  # `attn` as before, plus `errors` (forged and truncated GGUFs through every loader check, and the
+  # ASAN + UBSAN over the model-free suites. On a checkout with no GGUFs that is now five: `ops` and
+  # `attn` as before, plus `alloc-failure`, `errors` (forged and truncated GGUFs through every loader check, and the
   # NULL / oversized / budget guards of the inference entry points) and `threads` (the thread
   # contract of include/jepa.h). Both of the new ones build what they need in a temp directory, so
   # they need no weights and run here at full strength. -fno-sanitize-recover=all makes a UBSan

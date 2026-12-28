@@ -115,7 +115,7 @@ int main(int argc, char ** argv) {
     if (tensors) {
         printf("\n%-40s %-6s %-28s %12s\n", "tensor", "type", "shape (ggml ne)", "bytes");
         size_t total = 0;
-        for (ggml_tensor * t = ggml_get_first_tensor(m->ctx_w); t; t = ggml_get_next_tensor(m->ctx_w, t)) {
+        for (ggml_tensor * t = ggml_get_first_tensor(m->ctx_w.get()); t; t = ggml_get_next_tensor(m->ctx_w.get(), t)) {
             std::string shape = "[";
             for (int d = 0; d < ggml_n_dims(t); d++) shape += (d ? ", " : "") + std::to_string(t->ne[d]);
             shape += "]";
