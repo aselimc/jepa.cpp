@@ -18,6 +18,11 @@ across releases.
 
 - The Linux and macOS wheels are published independently, and the `wheels` workflow can publish an existing tag by hand.
 
+### Fixed
+
+- The model cards of V-JEPA 2 ViT-g/16 and V-JEPA 2-AC show their parity figures; every file had a dash. ViT-g/16 is now
+  measured at q4_0 too, the f32 figures quote the worst sample, and the AC q8_0 file is no longer labelled below the bar.
+
 ## [0.6.0] — 2026-12-27
 
 The larger V-JEPA 2.1 models, LeVLJEPA and VISReg, an installable CMake package, and a reorganized repository. The C API
