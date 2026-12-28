@@ -641,7 +641,7 @@ def measured_cell(m: dict, ftype: str, parity: dict, quant: dict) -> str:
 PARITY_MARK = "ᵖ"
 QUANT_MARK = "ᵈ"
 FOOT = (
-    f"<sub>{PARITY_MARK} `tests/test-parity` on the CPU backend, stored reference input, 32 threads, worst sample "
+    f"<sub>{PARITY_MARK} `tests/test-parity` on the CPU backend, stored reference input, worst sample "
     f"— [docs/parity.md]({SITE}/parity/). {QUANT_MARK} `scripts/parity/gguf_dequant_selftest.py`: the dequantized weights "
     f"through the numpy reference graph at f32 activations, so the figure is the weight error alone — "
     f"[docs/quantization.md]({SITE}/quantization/). `cos mean` is the mean per-token cosine of "
