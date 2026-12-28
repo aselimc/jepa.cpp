@@ -1,7 +1,7 @@
 """Executable numpy specification of the "hjepa" GGUF graph (docs/gguf-schema.md "hjepa").
 
 Every function reads a GGUF through selftest.Model and mirrors one entry point of the C API
-(src/hjepa.cpp). Levels are 1-based. `selftest.py --hjepa-ref REFDIR` checks each against a dump of
+(src/models/hjepa.cpp). Levels are 1-based. `selftest.py --hjepa-ref REFDIR` checks each against a dump of
 the authors' PyTorch modules (scripts/parity/hjepa_reference.py); it needs no checkpoint and no checkout.
 """
 from __future__ import annotations

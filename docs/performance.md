@@ -295,7 +295,7 @@ ViT-L encode and 34 ms of the 64-frame one.
 **That kernel cannot be written inside this repository.** ggml has no fused multiply-add over three
 operands and no rotary op the V-JEPA 2 variant fits — its cos/sin tables are *tiled* rather than
 interleaved, so the two members of a rotated pair use different frequencies and the transform is not
-a rotation ([parity.md](parity.md), `src/rope3d.h`). A fused RoPE would therefore be a new CUDA
+a rotation ([parity.md](parity.md), `src/graph/rope3d.h`). A fused RoPE would therefore be a new CUDA
 kernel in `ggml/`, which is a pinned submodule this project builds unmodified and whose commit every
 artifact records. The measurement stands as the case for taking that step; the step itself is not
 one a change to jepa.cpp can make.

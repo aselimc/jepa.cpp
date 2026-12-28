@@ -86,7 +86,7 @@ The V-JEPA 2.1 **encoder** additionally rescales `h` and `w` (not `t`) by
 16 for the released 384-px checkpoints and *not* `img_size / patch`. Its predictor does not rescale.
 
 Implementation: ggml's `ggml_rope_multi` uses half-split rotation and a single theta scale and is
-therefore unusable here. `src/rope3d.cpp` precomputes `[N, head_dim]` cos/sin tables on the host and
+therefore unusable here. `src/graph/rope3d.cpp` precomputes `[N, head_dim]` cos/sin tables on the host and
 applies them with stock ops — one `ggml_roll` for the pair swap plus a multiply and an add, with the
 sign of the rotation carried in the sin table. `jepa_rope3d_tables_ids` produces rows for masked or
 subsampled token ids, which is what the predictors need. `tests/test-ops.cpp` checks both layouts
@@ -142,7 +142,7 @@ slot. `jepa-embed` also notes any other clip length that differs from the traine
 
 ## Preprocessing
 
-`src/preprocess.cpp` turns pixels into the normalised tensor the graph expects, driven by the
+`src/image/preprocess.cpp` turns pixels into the normalised tensor the graph expects, driven by the
 `jepa.pre.*` metadata: shortest-edge resize, centre crop, scale to `[0, 1]`, then subtract the
 per-channel mean and divide by the per-channel std. `jepa_resize_antialias_u8` is a faithful port of
 the integer antialiased path that `torchvision.transforms.v2.functional.resize(antialias=True)` runs
@@ -226,7 +226,7 @@ to end, **1.78× at I-JEPA's 256 tokens against 0.96× at 18 432**. Quantized we
 so for them it costs nothing.
 
 **Which of the two a GPU context picks is decided per family** (`jepa_gpu_prec_f32_default` in
-`src/jepa.cpp`), by two measurements: whether the family still clears its GPU parity tier with f16
+`src/core/context.cpp`), by two measurements: whether the family still clears its GPU parity tier with f16
 accumulation, and whether f16 accumulation is faster at its shapes.
 `hfvit` and `levjepa` pass and gain, so they accumulate in f16; `ijepa` and `vjepa2` gain the most
 and fail the tier, `lewm` and `vjepa2_1` pass and gain nothing at their shapes, so all four keep
@@ -279,7 +279,7 @@ to have that property and checks the refusal fires. `$JEPA_VALIDATE_GRAPH=0` dis
 a debugging switch only.
 
 **The predictors take the naive attention path.** No CUDA flash-attention kernel exists for
-`head_dim` 32, which is what the V-JEPA 2 and 2.1 masked predictors have, so `src/predictor.cpp`
+`head_dim` 32, which is what the V-JEPA 2 and 2.1 masked predictors have, so `src/models/predictor-masked.cpp`
 selects `mul_mat + soft_max_ext` there. That path is fully F32 and stays one graph split — it is
 *more* accurate than a CUDA flash kernel would be — but it runs at roughly 3 TFLOP/s against flash's
 50–70, which is why the masked predictor gains 2.7–2.9× on a GPU where the encoder of the same
@@ -379,7 +379,7 @@ required-tensor checks run once the tensors are resident and before any graph is
 | check | refused when |
 |---|---|
 | `general.architecture`, `jepa.family` | not `jepa`; not one of the seven families |
-| every `jepa.*` integer | outside its range — `embed_dim` 1–65536, `n_layer` 1–1024, `n_head` 1–1024, `ffn_dim` 1–2²⁰, `patch_size`/`tubelet_size` 1–1024, `img_size`/`n_frames` 1–65536, `in_chans` 1–1024, token counts ≤ 2²² (`JEPA_LIMIT_*` in `src/jepa-internal.h`) |
+| every `jepa.*` integer | outside its range — `embed_dim` 1–65536, `n_layer` 1–1024, `n_head` 1–1024, `ffn_dim` 1–2²⁰, `patch_size`/`tubelet_size` 1–1024, `img_size`/`n_frames` 1–65536, `in_chans` 1–1024, token counts ≤ 2²² (`JEPA_LIMIT_*` in `src/core/hparams.h`) |
 | every `jepa.*` float | not finite, or outside its range — `ln_eps` ∈ [0, 1], `rope_theta` > 0, `jepa.pre.std` ≠ 0 |
 | enum-valued strings | unknown `jepa.enc.act`, `jepa.enc.attn_mode`, `jepa.pred.act`, `jepa.pred.action_act`, `jepa.pred.proj_act` |
 | `attn_mode = block_causal` | on a family whose graph has no mask, where it would run unmasked |
@@ -457,12 +457,12 @@ exclusions.
 include/jepa.h        public C API (opaque handles, plain structs)
 CMakeLists.txt        the library, options and install rules; tools/ and tests/ have their own
 cmake/                the find_package(jepa) config (docs/integration.md)
-src/jepa.cpp          model struct, GGUF load, graph build, run (encoder / predictor / head)
-src/jepa-gguf.cpp     GGUF metadata + tensor lookup helpers, hparam parsing
-src/preprocess.cpp    image/video -> normalised float tensors (stb_image; resize matching PIL/torchvision)
-src/rope3d.cpp        3-D RoPE: cos/sin table generation + graph application
-src/predictor.cpp     masked predictors (V-JEPA 2 / 2.1)
-src/lewm.cpp          LeWorldModel projector and action-conditioned predictor
+src/core/             what everything stands on: errors, devices, hparams, model and context structs
+src/loader/           GGUF -> jepa_model: metadata parsing and every check on an untrusted file
+src/graph/            ggml building blocks, 3-D RoPE, and running a graph on a backend
+src/image/            image files and pixels -> normalised float tensors (resize matching PIL/torchvision)
+src/models/           encoders, the attentive-pool head, and one file per predictor (masked, LeWM, AC, H-JEPA)
+src/planning/         planners: the H-JEPA gradient solver on its own autodiff tape, the V-JEPA 2-AC CEM
 src/npy.h             header-only .npy reader/writer (fixtures, tool output)
 third_party/          nlohmann/json 3.12 (manifests, hparam dumps); stb_image*.h for decode/resize
 

@@ -20,7 +20,7 @@
 #   -n/--dry-run   print the test-parity command lines and exit
 #
 # Why it exists. `GGML_PREC_F32` on every `mul_mat` is what a GPU context marks its GEMMs with by
-# default, per family (src/jepa.cpp, jepa_gpu_prec_f32_default). Choosing that default is two
+# default, per family (src/core/context.cpp, jepa_gpu_prec_f32_default). Choosing that default is two
 # questions — does the family still clear its GPU parity tier with f16 accumulation, and is f16
 # accumulation actually faster at its shapes — and this script answers the first for every fixture
 # sample of every dtype. The second is scripts/bench/bench_gpu.sh, whose grid pairs each family's default
@@ -281,7 +281,7 @@ box["kernel"] = os.uname().release
 
 blob = {
     "task": "GPU parity of every jepa.cpp family at both mul_mat accumulation precisions — the "
-            "measurement behind the per-family GGML_PREC_F32 default in src/jepa.cpp "
+            "measurement behind the per-family GGML_PREC_F32 default in src/core/context.cpp "
             "(jepa_gpu_prec_f32_default)",
     "generated_by": "scripts/bench/gpu_prec_sweep.sh",
     "protocol": {

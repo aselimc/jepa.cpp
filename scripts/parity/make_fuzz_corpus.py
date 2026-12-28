@@ -2,7 +2,7 @@
 """make_fuzz_corpus.py — seed corpus for tests/fuzz/fuzz-gguf-load.cpp.
 
 The fuzz target feeds bytes to `jepa_model_load`, so a useful seed is a file that reaches deep into
-`src/jepa-gguf.cpp` before it is rejected. Three kinds are written, all from the two small GGUFs
+`src/loader/` before it is rejected. Three kinds are written, all from the two small GGUFs
 (`lewm-pusht`, `lejepa-vits16`) so the corpus needs no new checkpoint:
 
   mini-<model>.gguf     the same metadata and the same tensor NAMES, with every hparam and every

@@ -334,7 +334,7 @@ static void test_loader() {
     o = forge_opts{}; o.head_kind = "attentive_pool";
     forge(tmp("p3.gguf"), o); load_case("load/head-without-tensors", tmp("p3.gguf"));
 
-    // V-JEPA 2-AC: every invariant src/vjepa2_ac.cpp relies on, broken one at a time. Without these
+    // V-JEPA 2-AC: every invariant src/models/ac-predictor.cpp relies on, broken one at a time. Without these
     // the graph builder would divide by a zero grid, index a conditioning row that does not exist,
     // rotate an odd head width inside jepa_rope3d_apply, or matmul the wrong action width.
     o = forge_opts{}; o.ac_pred = true; o.ac_drop_tensors = true;

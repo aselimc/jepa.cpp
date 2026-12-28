@@ -40,7 +40,7 @@
 #include "jepa-args.h"
 #include "jepa-frames.h"
 
-// stb_image's implementation is compiled into libjepa (src/preprocess.cpp) with these two defines;
+// stb_image's implementation is compiled into libjepa (src/image/image-io.cpp) with these two defines;
 // repeating them here keeps the declarations in agreement with it. Only the from-memory entry point
 // is used — a base64 image has no path for jepa_load_image_rgb() to open.
 #define STBI_NO_HDR

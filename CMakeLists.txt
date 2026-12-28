@@ -37,7 +37,7 @@ set(GGML_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
 set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE ${JEPA_NATIVE} CACHE BOOL "" FORCE)
 if(JEPA_CUDA)
-  # GGML_NATIVE=ON resolves CMAKE_CUDA_ARCHITECTURES to `native` (89 on this box), which is right
+  # GGML_NATIVE=ON resolves CMAKE_CUDA_ARCHITECTURES to `native` (the architecture of the card it finds), which is right
   # for a from-source build and wrong for a distributed binary — pass an explicit
   # -DCMAKE_CUDA_ARCHITECTURES=89-real;80-virtual for one of those.
   set(GGML_CUDA ON CACHE BOOL "" FORCE)
@@ -66,20 +66,51 @@ else()
 endif()
 
 # --- core library ------------------------------------------------------------
+# One directory per layer, each depending only on the ones above it (docs/architecture.md "Source tree").
+set(JEPA_PLANNER_SOURCES
+  src/planning/cost.cpp
+  src/planning/hjepa-plan.cpp
+  src/planning/solver.cpp
+  src/planning/tape.cpp
+  src/planning/weights.cpp
+)
 add_library(jepa STATIC
-  src/jepa.cpp
-  src/jepa-gguf.cpp
-  src/preprocess.cpp
-  src/rope3d.cpp
-  src/predictor.cpp
-  src/lewm.cpp
-  src/hjepa.cpp
-  src/hjepa-plan.cpp
-  src/vjepa2_ac.cpp
+  src/core/context.cpp
+  src/core/device.cpp
+  src/core/hparams.cpp
+  src/core/library.cpp
+  src/core/log.cpp
+  src/core/model.cpp
+  src/core/output.cpp
+  src/loader/load.cpp
+  src/loader/read-hparams.cpp
+  src/graph/attention.cpp
+  src/graph/builders.cpp
+  src/graph/exec.cpp
+  src/graph/rope3d.cpp
+  src/image/image-io.cpp
+  src/image/preprocess.cpp
+  src/image/resize.cpp
+  src/models/ac-predictor.cpp
+  src/models/ac-rollout.cpp
+  src/models/ac-state.cpp
+  src/models/adaln.cpp
+  src/models/encode.cpp
+  src/models/encoder-image.cpp
+  src/models/encoder-video.cpp
+  src/models/head.cpp
+  src/models/hjepa-bind.cpp
+  src/models/hjepa.cpp
+  src/models/lewm.cpp
+  src/models/patchify.cpp
+  src/models/pooling.cpp
+  src/models/predictor-masked.cpp
+  src/planning/ac-cem.cpp
+  ${JEPA_PLANNER_SOURCES}
 )
 # The H-JEPA planner differentiates through the predictor on the host, in plain loops the compiler
 # vectorises; like ggml's own kernels it is built for the host CPU unless JEPA_NATIVE is off.
-# Contraction is off for that file whatever the target: a fused multiply-add in a loop's vector
+# Contraction is off for those files whatever the target: a fused multiply-add in a loop's vector
 # body and a separate multiply and add in its scalar remainder made the planner's last bits depend
 # on buffer alignment. MSVC does not contract under its default /fp:precise.
 if(NOT MSVC)
@@ -89,7 +120,7 @@ if(NOT MSVC)
   if(JEPA_NATIVE AND JEPA_HAS_MARCH_NATIVE)
     list(APPEND _plan_flags -march=native)
   endif()
-  set_source_files_properties(src/hjepa-plan.cpp PROPERTIES COMPILE_OPTIONS "${_plan_flags}")
+  set_source_files_properties(${JEPA_PLANNER_SOURCES} PROPERTIES COMPILE_OPTIONS "${_plan_flags}")
 endif()
 add_library(jepa::jepa ALIAS jepa)
 target_include_directories(jepa PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -97,12 +128,12 @@ target_include_directories(jepa PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_
 target_include_directories(jepa PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 # ggml is not in the jepa export set; cmake/jepa-config.cmake.in links the installed ggml package instead
 target_link_libraries(jepa PUBLIC $<BUILD_INTERFACE:ggml>)
-# src/hjepa-plan.cpp spreads the planner's candidates over std::thread workers
+# src/planning/cost.cpp spreads the planner's candidates over std::thread workers
 find_package(Threads REQUIRED)
 target_link_libraries(jepa PUBLIC Threads::Threads)
 target_compile_options(jepa PRIVATE ${JEPA_WARN_FLAGS})
 # jepa_version() reports the project version above, so a release binary cannot disagree with the tag.
-# src/jepa-internal.h keeps a fallback for a build that does not come through this file.
+# src/core/library.cpp keeps a fallback for a build that does not come through this file.
 target_compile_definitions(jepa PUBLIC JEPA_VERSION="${PROJECT_VERSION}")
 
 # --- tools and tests ---------------------------------------------------------

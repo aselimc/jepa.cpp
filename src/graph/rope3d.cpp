@@ -1,6 +1,6 @@
 // V-JEPA 2 / 2.1 3-axis RoPE: host-side cos/sin tables + ggml graph application.
 // The exact math and the source citations are in rope3d.h.
-#include "rope3d.h"
+#include "graph/rope3d.h"
 
 #include <cmath>
 #include <cstdint>
@@ -141,7 +141,7 @@ struct ggml_tensor * jepa_rope3d_apply(struct ggml_context * ctx, struct ggml_te
     GGML_ASSERT(x->nb[0] == sizeof(float)); // rows must be contiguous (ggml_roll / binary ops)
     GGML_ASSERT(cos_t->ne[0] == D && cos_t->ne[1] == 1 && cos_t->ne[2] == x->ne[2] && cos_t->ne[3] == 1);
     GGML_ASSERT(ggml_are_same_shape(cos_t, sin_t));
-    // ne[3] is the independent-item batch (the AC predictor's K action candidates, src/vjepa2_ac.cpp).
+    // ne[3] is the independent-item batch (the AC predictor's K action candidates, src/models/ac-predictor.cpp).
     // The tables are [D, 1, N, 1] and broadcast over both the head axis and it: ggml_mul only needs
     // every ne of the right-hand side to divide the left-hand side's.
     const int64_t H = x->ne[1], N = x->ne[2], B = x->ne[3];

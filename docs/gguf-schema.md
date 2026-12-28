@@ -35,7 +35,7 @@ writes them is in [Converter](converter.md).
 | `jepa.enc.act` | str | `gelu_erf` (all Meta JEPAs) · `gelu_tanh` · `silu` |
 | `jepa.enc.pos_type` | str | `sincos2d` · `sincos3d` · `learned` · `rope3d` |
 | `jepa.enc.rope_theta` | f32 | 10000 |
-| `jepa.enc.rope_interpolate` | bool | V-JEPA 2.1 `interpolate_rope`. The "pretrained grid" it rescales h/w to is **not** `img_size / patch_size`: Meta hard-codes `256 / patch_size` (16 for patch 16, 18 for patch 14) — the loader derives `train_grid_h = train_grid_w = 256 / patch_size` = `jepa.enc.rope_ref_grid` (see `src/rope3d.h`). `family == vjepa2_1` also selects the interleaved cos/sin layout (`variant = 1`); `vjepa2` uses the tiled HF layout (`variant = 0`). |
+| `jepa.enc.rope_interpolate` | bool | V-JEPA 2.1 `interpolate_rope`. The "pretrained grid" it rescales h/w to is **not** `img_size / patch_size`: Meta hard-codes `256 / patch_size` (16 for patch 16, 18 for patch 14) — the loader derives `train_grid_h = train_grid_w = 256 / patch_size` = `jepa.enc.rope_ref_grid` (see `src/graph/rope3d.h`). `family == vjepa2_1` also selects the interleaved cos/sin layout (`variant = 1`); `vjepa2` uses the tiled HF layout (`variant = 0`). |
 | `jepa.enc.rope_freq_layout` | str | `tiled` (V-JEPA 2: per-axis cos/sin table is `[f_0..f_{d/2-1}, f_0..f_{d/2-1}]`, the Meta/HF quirk) · `interleaved` (V-JEPA 2.1: `[f_0,f_0,f_1,f_1,...]`, textbook RoPE). See `scripts/jepa_convert/VJEPA_NOTES.md` |
 | `jepa.enc.rope_ref_grid` | u32 | V-JEPA 2.1 only: spatial RoPE positions are rescaled `h *= (ref_grid-1)/(gh-1)` (16 for patch 16) |
 | `jepa.enc.cls_token` | bool | true for `hfvit` (DINOv2-style) and `levjepa` (the only video family with one), false for Meta JEPAs |
@@ -207,7 +207,7 @@ the model card's ImageNet probe does. `general.license = cc-by-nc-4.0`.
 
 `jepa.family` stays `vjepa2` — the encoder is an ordinary V-JEPA 2 ViT-g/16 and the whole delta is in
 the predictor. One bundle carries both. `scripts/jepa_convert/vjepa2_ac.py` writes it from Meta's
-single `vjepa2-ac-vitg.pt`; `src/vjepa2_ac.cpp` builds the graph and
+single `vjepa2-ac-vitg.pt`; `src/models/ac-predictor.cpp` builds the graph and
 `scripts/jepa_convert/selftest.py::ac_predictor_forward` is the executable spec.
 
 **The encoder in that checkpoint is not the HF `facebook/vjepa2-vitg-fpc64-256` release.** Measured
@@ -244,7 +244,7 @@ Two details decide whether an implementation is right:
 * **The mask is block-causal over whole frames**, not over tokens: every row of frame *t* attends
   every row of frames 0..*t*, conditioning rows included
   (`build_action_block_causal_attention_mask` fills whole `N_T × N_T` blocks, `N_T = 2 + HW`). It is
-  built on the host and passed through `jepa_attn_opts::mask`, as `src/lewm.cpp` does. Row block *t*
+  built on the host and passed through `jepa_attn_opts::mask`, as `src/models/lewm.cpp` does. Row block *t*
   of the output is therefore the prediction of frame *t+1* given frames 0..*t*: one call with *T*
   frames also answers every shorter prefix.
 * **The action and state tokens are rotated on the depth axis only**, with `pos = t`, and their

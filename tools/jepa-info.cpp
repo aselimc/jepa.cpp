@@ -1,6 +1,8 @@
 // jepa-info: print the hparams and the tensor table of a jepa.cpp GGUF.
 //   jepa-info model.gguf [--no-tensors] [--kv] | jepa-info --devices
-#include "jepa-internal.h"
+#include "core/device.h"
+#include "core/model.h"
+#include "jepa.h"
 #include "jepa-args.h"
 
 #include <cinttypes>

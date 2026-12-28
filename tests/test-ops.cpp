@@ -1,4 +1,4 @@
-// Unit test for src/rope3d.{h,cpp}: V-JEPA 2 / 2.1 3-D RoPE tables + ggml graph application,
+// Unit test for src/graph/rope3d.{h,cpp}: V-JEPA 2 / 2.1 3-D RoPE tables + ggml graph application,
 // checked against golden vectors produced by scripts/parity/gen_rope_ref.py (tests/vectors/rope3d/),
 // and for the LeVJEPA block-causal attention mask (jepa_block_causal_mask_f16).
 //
@@ -21,8 +21,10 @@
 // --budget-model additionally checks the graph-memory guard of the video path on a real file: the
 // mask is the one R^2 term in that graph, so a clip long enough to be a mistake has to be refused
 // rather than allocated ($JEPA_MAX_GRAPH_MIB, docs/architecture.md "Block-causal attention").
-#include "jepa-internal.h"
-#include "rope3d.h"
+#include "graph/exec.h"
+#include "graph/rope3d.h"
+#include "models/encoder.h"
+#include "jepa.h"
 
 #include "ggml.h"
 #include "ggml-alloc.h"

@@ -13,12 +13,14 @@
 //
 // Attention is permutation-equivariant, so the sort-by-id that Meta's code does around the blocks is
 // skipped here (the outputs are returned in the caller's target order either way).
-#include "predictor-internal.h"
+#include "models/predictor-masked.h"
 #include "core/api-guard.h"
+#include "core/log.h"
 #include "core/output.h"
+#include "graph/attention.h"
+#include "graph/builders.h"
+#include "graph/exec.h"
 
-#include <cmath>
-#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -129,7 +131,7 @@ ggml_tensor * jepa_build_predictor_masked(jepa_context * ctx, ggml_tensor * inp,
 }
 
 // ---------------------------------------------------------------------------------------------
-// public entry point
+// entry points
 // ---------------------------------------------------------------------------------------------
 static int predict_masked(jepa_context * ctx, const jepa_output * enc,
                           const int32_t * context_idx, int n_context,

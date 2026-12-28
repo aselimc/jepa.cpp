@@ -28,7 +28,7 @@ Before opening a pull request that touches
 - **The C API and the GGUF schema are append-only** within a minor version; [docs/releases.md](docs/releases.md)
   says what is promised. New functions go at the end of `include/jepa.h`.
 - **A loader accepts nothing it cannot run.** A file that passes `jepa_model_load` must not be able to
-  trip an assertion later. Every new metadata key gets a check in `src/jepa-gguf.cpp` and a forged
+  trip an assertion later. Every new metadata key gets a check in `src/loader/` and a forged
   bad file in `tests/test-errors.cpp`.
 - **Numbers come from artifacts.** A figure in the docs is generated from a file under `tests/results/`,
   or it states the command and the machine that produced it.

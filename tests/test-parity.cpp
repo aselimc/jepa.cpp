@@ -26,7 +26,7 @@
 // They are applied to the stored-input run; the own-preprocessing run must meet the cosine threshold.
 // Exit status 1 on any failure.
 #include "jepa.h"
-#include "jepa-internal.h"
+#include "ggml.h"
 #include "npy.h"
 #include "json.hpp"
 
@@ -243,7 +243,7 @@ static double ftype_bits_per_weight(int ftype) {
     return blk > 0 ? 8.0 * (double) ggml_type_size(t) / (double) blk : -1.0;
 }
 
-// general.file_type carries a GGML_FTYPE_* value (see src/jepa-gguf.cpp jepa_file_type_name).
+// general.file_type carries a GGML_FTYPE_* value (see src/core/hparams.cpp jepa_file_type_name).
 // Anything below 8 bits per stored weight (q4_*, q5_*, q6_k, the iq* family) lands in the advisory
 // tier, and so does an unrecognised value -- printing results is more useful than a hard gate whose
 // meaning we cannot know.

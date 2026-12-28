@@ -68,7 +68,7 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/test-parity.cpp)
   endif()
   # --- GPU parity on the two families whose GPU mul_mat accumulation defaults to f16 -----------
   # `hfvit` (LeJEPA) and `levjepa` are the two families jepa_gpu_prec_f32_default() answers false
-  # for (src/jepa.cpp; docs/performance.md "Accumulation precision on a GPU"), so they are the two
+  # for (src/core/context.cpp; docs/performance.md "Accumulation precision on a GPU"), so they are the two
   # whose shipped GPU default is NOT the conservative GGML_PREC_F32 one. These entries run the
   # default — no --gpu-prec, no $JEPA_GPU_PREC — against the same golden dumps and the GPU
   # threshold column, which is what makes the flipped default a tested claim rather than a
