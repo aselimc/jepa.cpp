@@ -271,7 +271,6 @@ MODELS = [
             "    --actions-npy actions.npy   # float32 [K, H, 7]",
         ],
         below_bar={
-            "q8_0": "loses accuracy over a multi-step rollout: use it for a single step, and plan with f16",
             "q4_0": "is for the encoder only: its rollouts drift too far to plan with",
             "q4_k": "is for the encoder only: its rollouts drift too far to plan with, and on a GPU it picked a "
                     "different action from the reference",
