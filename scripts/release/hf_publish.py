@@ -216,8 +216,8 @@ MODELS = [
         below_bar={},
         note=(
             "The widest and deepest encoder in the set, and the one whose per-token tail is longest: at f16 the worst\n"
-            "token of a 2048-token clip reads cosine 0.30 while the median reads 0.99986 and the pooled feature is\n"
-            "exact to six digits. **Pool it, or use f32 if you consume individual tokens.** Its f32 CPU `rel_max` also\n"
+            "token of a 2048-token clip reads cosine 0.30 while the median reads 0.99986 and the pooled feature\n"
+            "0.99999. **Pool it, or use f32 if you consume individual tokens.** Its f32 CPU `rel_max` also\n"
             "sits above a bound calibrated on ViT-L on one of six calibration clips (2.3e-03 against 1e-03) at cosine\n"
             "0.999975 — accumulated float32 round-off over 40 blocks, measured and explained in\n"
             "[parity]({site}/parity/).\n\n"

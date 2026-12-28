@@ -284,12 +284,16 @@ basis, and the most tolerant on a pooled one. Measured by `test-parity` against 
 | type | file size | tokens | cos mean | cos med | cos min (worst token) | rel_max | pooled_mean |
 |---|---|---|---|---|---|---|---|
 | **f16** | 1974.9 MiB | 2048 | 0.995983 | 0.999858 | 0.3005 | 5.6e-01 | 0.999993 |
+| **f16** | 1974.9 MiB | 8192 | 0.995651 | 0.999836 | 0.3081 | 7.4e-01 | 0.999997 |
 | **q8_0** | 1056.7 MiB | 2048 | 0.961773 | 0.997127 | 0.1746 | 7.6e-01 | 0.999925 |
 | **q8_0** | 1056.7 MiB | 8192 | 0.954860 | 0.995389 | 0.0870 | 6.9e-01 | 0.999956 |
+| **q4_0** | 564.8 MiB | 2048 | 0.911955 | 0.976729 | 0.0361 | 9.0e-01 | 0.997217 |
+| **q4_0** | 564.8 MiB | 8192 | 0.913900 | 0.973327 | 0.0066 | 8.7e-01 | 0.996917 |
 | **q4_k** | 564.8 MiB | 2048 | 0.909267 | 0.976313 | 0.0752 | 9.5e-01 | 0.996920 |
 | **q4_k** | 564.8 MiB | 8192 | 0.911208 | 0.972787 | 0.0181 | 7.8e-01 | 0.996801 |
 
-Every tier **passes** on both the CPU and CUDA, and `pooled_mean` never drops below 0.9968 — so
+Every tier **passes** on both the CPU and CUDA, and `pooled_mean` never drops below 0.995
+(the lowest measured is 0.995329: q4_0 on the 64-frame *archery* clip, not a row above) — so
 pooled use is safe down to q4_k while per-token use is not, the same shape as the ViT-L row below,
 one step more extreme. Read "passes" for what it is per tier, though: at **f16 and q8_0** the
 video-family bars gate the token map's *mean* and *median* (≥ 0.99 and ≥ 0.999) and only report the
