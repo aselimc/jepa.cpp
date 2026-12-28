@@ -363,20 +363,20 @@ first file to exercise those numbers, so it gets its own fixtures and its own ro
 (max |Δ| 1.543e-03), and the masked predictor cos **1.0000000**, rel **1.794e-06**. The input is
 `torch.randn` under `torch.manual_seed(0)`, so the figure is deterministic and reproduces exactly.
 
-| ftype | backend | sample set | tokens | cos mean | cos med | cos min | rel_max | pooled | verdict |
-|---|---|---|---|---|---|---|---|---|---|
-| f32 | CPU | archery × 16 f | 2048 | 1.000000 | 1.000000 | 1.000000 | 4.3e-04 | 1.000000 | pass |
-| f32 | CPU | bowling × 16 f | 2048 | 1.000000 | 1.000000 | 0.999975 | **2.3e-03** | 1.000000 | over the bound |
-| f32 | CPU | archery × 64 f | 8192 | 1.000000 | 1.000000 | 0.999999 | 3.0e-04 | 1.000000 | pass |
-| f32 | CPU | bowling × 64 f | 8192 | 1.000000 | 1.000000 | 0.999976 | 1.7e-03 | 1.000000 | pass |
-| f16 | CPU | bowling × 16 f | 2048 | 0.995983 | 0.999858 | 0.3005 | 5.6e-01 | 0.999993 | **PASS** |
-| q8_0 | CPU | bowling × 16 f | 2048 | 0.961773 | 0.997127 | 0.1746 | 7.6e-01 | 0.999925 | **PASS** |
-| q8_0 | CPU | bowling × 64 f | 8192 | 0.954860 | 0.995389 | 0.0870 | 6.9e-01 | 0.999956 | **PASS** |
-| q4_k | CPU | bowling × 16 f | 2048 | 0.909267 | 0.976313 | 0.0752 | 9.5e-01 | 0.996920 | **PASS** |
-| q4_k | CPU | bowling × 64 f | 8192 | 0.911208 | 0.972787 | 0.0181 | 7.8e-01 | 0.996801 | **PASS** |
-| f32 | CUDA | bowling × 16 f | 2048 | 0.995088 | 0.999814 | 0.3698 | **5.0e-01** | 0.999991 | over the bound (0.5) |
-| f16 | CUDA | bowling × 64 f | 8192 | 0.989901 | 0.999481 | 0.3291 | 7.3e-01 | 0.999991 | mean under 0.99 |
-| q8_0 / q4_0 / q4_k | CUDA | 2 clips × 16/64 f | 2048/8192 | — | — | — | — | — | **PASS** |
+| model | ftype | backend | sample set | tokens | cos mean | cos med | cos min | rel_max | pooled | verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| vjepa2-vitg-fpc64-256 | f32 | CPU | archery × 16 f | 2048 | 1.000000 | 1.000000 | 1.000000 | 4.3e-04 | 1.000000 | pass |
+| vjepa2-vitg-fpc64-256 | f32 | CPU | bowling × 16 f | 2048 | 1.000000 | 1.000000 | 0.999975 | **2.3e-03** | 1.000000 | over the bound |
+| vjepa2-vitg-fpc64-256 | f32 | CPU | archery × 64 f | 8192 | 1.000000 | 1.000000 | 0.999999 | 3.0e-04 | 1.000000 | pass |
+| vjepa2-vitg-fpc64-256 | f32 | CPU | bowling × 64 f | 8192 | 1.000000 | 1.000000 | 0.999976 | 1.7e-03 | 1.000000 | pass |
+| vjepa2-vitg-fpc64-256 | f16 | CPU | bowling × 16 f | 2048 | 0.995983 | 0.999858 | 0.3005 | 5.6e-01 | 0.999993 | **PASS** |
+| vjepa2-vitg-fpc64-256 | q8_0 | CPU | bowling × 16 f | 2048 | 0.961773 | 0.997127 | 0.1746 | 7.6e-01 | 0.999925 | **PASS** |
+| vjepa2-vitg-fpc64-256 | q8_0 | CPU | bowling × 64 f | 8192 | 0.954860 | 0.995389 | 0.0870 | 6.9e-01 | 0.999956 | **PASS** |
+| vjepa2-vitg-fpc64-256 | q4_k | CPU | bowling × 16 f | 2048 | 0.909267 | 0.976313 | 0.0752 | 9.5e-01 | 0.996920 | **PASS** |
+| vjepa2-vitg-fpc64-256 | q4_k | CPU | bowling × 64 f | 8192 | 0.911208 | 0.972787 | 0.0181 | 7.8e-01 | 0.996801 | **PASS** |
+| vjepa2-vitg-fpc64-256 | f32 | CUDA | bowling × 16 f | 2048 | 0.995088 | 0.999814 | 0.3698 | **5.0e-01** | 0.999991 | over the bound (0.5) |
+| vjepa2-vitg-fpc64-256 | f16 | CUDA | bowling × 64 f | 8192 | 0.989901 | 0.999481 | 0.3291 | 7.3e-01 | 0.999991 | mean under 0.99 |
+| vjepa2-vitg-fpc64-256 | q8_0 / q4_0 / q4_k | CUDA | 2 clips × 16/64 f | 2048/8192 | — | — | — | — | — | **PASS** |
 
 Two honest non-passes, both of a bar fitted on ViT-L, neither a conversion or graph error:
 

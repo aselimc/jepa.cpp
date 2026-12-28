@@ -476,14 +476,17 @@ def strip_md(cell: str) -> str:
 
 
 def md_tables(path: pathlib.Path):
-    """Yield (heading, header_cells, row_cells) for every pipe table, tracking the enclosing heading."""
-    heading = ""
+    """Yield (section, heading, header_cells, row_cells) for every pipe table: the enclosing `##` and the
+    nearest heading of any level."""
+    section = heading = ""
     lines = path.read_text().splitlines()
     i = 0
     while i < len(lines):
         line = lines[i]
         if line.startswith("#"):
             heading = line.lstrip("#").strip()
+            if not line.startswith("###"):
+                section = heading
         if line.startswith("|") and i + 1 < len(lines) and re.fullmatch(r"\|[\s:|-]+\|", lines[i + 1].strip()):
             header = [c.strip() for c in line.strip().strip("|").split("|")]
             rows = []
@@ -491,7 +494,7 @@ def md_tables(path: pathlib.Path):
             while i < len(lines) and lines[i].startswith("|"):
                 rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
                 i += 1
-            yield heading, header, rows
+            yield section, heading, header, rows
             continue
         i += 1
 
@@ -499,17 +502,19 @@ def md_tables(path: pathlib.Path):
 def read_parity() -> dict:
     """(parity_name, ftype) -> list of dicts of the CPU test-parity rows of docs/parity.md."""
     out: dict = {}
-    for heading, header, rows in md_tables(DOCS / "parity.md"):
+    for section, _, header, rows in md_tables(DOCS / "parity.md"):
         low = [h.lower() for h in header]
         if "model" not in low or "ftype" not in low or "cos mean" not in low:
             continue
-        if "cuda" in heading.lower() or "gpu" in heading.lower():
-            continue  # the GPU section has the same shape; the cards report the CPU backend
+        if "gpu" in section.lower():
+            continue  # the GPU section's tables have the same shape; the cards report the CPU backend
         idx = {h: k for k, h in enumerate(low)}
         for r in rows:
             if len(r) != len(header):
                 continue
             rec = {h: strip_md(r[k]) for h, k in idx.items()}
+            if rec.get("backend", "CPU") != "CPU":
+                continue  # a table that mixes backends says so per row
             out.setdefault((rec["model"], rec["ftype"]), []).append(rec)
     return out
 
@@ -517,7 +522,7 @@ def read_parity() -> dict:
 def read_quant() -> dict:
     """(quant_section, type) -> {tensor: {metric: value}}, plus ('__source__', section) -> ftype."""
     out: dict = {}
-    for heading, header, rows in md_tables(DOCS / "quantization.md"):
+    for _, heading, header, rows in md_tables(DOCS / "quantization.md"):
         low = [h.lower() for h in header]
         if not low or low[0] != "type" or "tensor" not in low:
             continue
@@ -600,7 +605,8 @@ def measured_cell(m: dict, ftype: str, parity: dict, quant: dict) -> str:
     """One 'measured against the PyTorch reference' cell, from parity.md if the row exists, else quantization.md."""
     rows = parity.get((m["parity_name"], ftype), [])
     if rows:
-        row = min(rows, key=lambda r: float(r.get("cos mean", "1") or 1))
+        # the worst sample; f32 rows all tie at a mean of 1.000000, so the worst token decides there
+        row = min(rows, key=lambda r: (float(r["cos mean"]), float(r["cos min"])))
         bits = [f"cos mean {row['cos mean']}"]
         if row.get("cos med"):
             bits.append(f"median {row['cos med']}")
