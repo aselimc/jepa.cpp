@@ -16,9 +16,10 @@ concurrency:
 
 jobs:
   # Build and run the suites that need no weights. On a checkout with no GGUFs the CMake asset gates
-  # register four: `ops` (3-D RoPE against generated vectors plus the block-causal mask), `attn`
+  # register five: `ops` (3-D RoPE against generated vectors plus the block-causal mask), `attn`
   # (flash vs naive attention against a double-precision reference), `errors` (the loader's and the
-  # API's failure paths, on GGUFs it forges itself) and `threads` (the thread contract). Everything
+  # API's failure paths, on GGUFs it forges itself), `alloc-failure` (every allocation of every
+  # operation failing in turn) and `threads` (the thread contract). Everything
   # else needs a model file and belongs to the `parity` job below.
   build-test-linux:
     name: linux ${{ matrix.os }}
@@ -54,6 +55,20 @@ jobs:
           cmake -S tests/consumer -B "$RUNNER_TEMP/consumer" -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/prefix"
           cmake --build "$RUNNER_TEMP/consumer"
           "$RUNNER_TEMP/consumer/consumer"
+
+      # The same as a shared library, which must export the C API and no internal symbol.
+      - name: shared library
+        run: |
+          cmake -S . -B build-shared -DCMAKE_BUILD_TYPE=Release -DJEPA_SHARED=ON \
+                -DJEPA_BUILD_TOOLS=OFF -DJEPA_BUILD_TESTS=OFF
+          cmake --build build-shared -j "$(nproc)"
+          nm -DC --defined-only build-shared/libjepa.so | awk '$2 == "T"' > exported.txt
+          if grep -vE ' T jepa_[a-z0-9_]+$' exported.txt; then exit 1; fi
+          test "$(wc -l < exported.txt)" -eq "$(grep -c '^JEPA_API ' include/jepa.h)"
+          cmake --install build-shared --prefix "$RUNNER_TEMP/shared"
+          cmake -S tests/consumer -B "$RUNNER_TEMP/consumer-shared" -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/shared"
+          cmake --build "$RUNNER_TEMP/consumer-shared"
+          "$RUNNER_TEMP/consumer-shared/consumer"
 
       - name: stage the tools
         run: |
@@ -122,8 +137,8 @@ jobs:
           Write-Host "exit code: $LASTEXITCODE"
           exit $LASTEXITCODE
 
-  # ASAN + UBSAN over the model-free suites. On a checkout with no GGUFs that is now four: `ops` and
-  # `attn` as before, plus `errors` (forged and truncated GGUFs through every loader check, and the
+  # ASAN + UBSAN over the model-free suites. On a checkout with no GGUFs that is now five: `ops` and
+  # `attn` as before, plus `alloc-failure`, `errors` (forged and truncated GGUFs through every loader check, and the
   # NULL / oversized / budget guards of the inference entry points) and `threads` (the thread
   # contract of include/jepa.h). Both of the new ones build what they need in a temp directory, so
   # they need no weights and run here at full strength. -fno-sanitize-recover=all makes a UBSan

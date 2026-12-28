@@ -215,14 +215,22 @@ size_p = POINTER(c_size_t)
 
 # (name, restype, argtypes) for every function in include/jepa.h, in header order.
 FUNCTIONS: list[tuple[str, object, list]] = [
-    ("jepa_context_default_params", jepa_context_params, []),
+    # --- Library
+    ("jepa_version", c_char_p, []),
+    ("jepa_print_system_info", None, []),
+    ("jepa_free", None, [c_void_p]),
+    ("jepa_error_reset", None, []),
+    ("jepa_error_text", c_char_p, []),
+    # --- Devices
+    ("jepa_device_count", c_int, []),
+    ("jepa_device_name", c_char_p, [c_int]),
+    ("jepa_device_description", c_char_p, [c_int]),
+    ("jepa_device_memory", None, [c_int, size_p, size_p]),
+    # --- Model
+    ("jepa_model_default_params", jepa_model_params, []),
+    ("jepa_model_load_ex", jepa_model_p, [c_char_p, POINTER(jepa_model_params)]),
     ("jepa_model_load", jepa_model_p, [c_char_p, c_bool]),
     ("jepa_model_free", None, [jepa_model_p]),
-    ("jepa_context_new", jepa_context_p, [jepa_model_p, jepa_context_params]),
-    ("jepa_context_free", None, [jepa_context_p]),
-    ("jepa_context_n_threads", c_int, [jepa_context_p]),
-    ("jepa_context_last_compute_ms", c_double, [jepa_context_p]),
-    # --- introspection
     ("jepa_model_family", c_char_p, [jepa_model_p]),
     ("jepa_model_name", c_char_p, [jepa_model_p]),
     ("jepa_model_embed_dim", c_int, [jepa_model_p]),
@@ -243,7 +251,23 @@ FUNCTIONS: list[tuple[str, object, list]] = [
     ("jepa_model_file_type", c_int, [jepa_model_p]),
     ("jepa_model_file_type_name", c_char_p, [jepa_model_p]),
     ("jepa_model_n_bytes", c_size_t, [jepa_model_p]),
-    # --- preprocessing
+    ("jepa_model_n_hier", c_int, [jepa_model_p]),
+    ("jepa_model_pred_input_dim", c_int, [jepa_model_p]),
+    ("jepa_model_device", c_int, [jepa_model_p]),
+    ("jepa_model_device_name", c_char_p, [jepa_model_p]),
+    ("jepa_model_is_gpu", c_bool, [jepa_model_p]),
+    # --- Context
+    ("jepa_context_default_params", jepa_context_params, []),
+    ("jepa_context_new", jepa_context_p, [jepa_model_p, jepa_context_params]),
+    ("jepa_context_free", None, [jepa_context_p]),
+    ("jepa_context_n_threads", c_int, [jepa_context_p]),
+    ("jepa_context_last_compute_ms", c_double, [jepa_context_p]),
+    ("jepa_context_set_max_batch", None, [jepa_context_p, c_int]),
+    ("jepa_context_max_batch", c_int, [jepa_context_p]),
+    ("jepa_context_last_batch", c_int, [jepa_context_p]),
+    ("jepa_context_set_mul_mat_prec_f32", None, [jepa_context_p, c_bool]),
+    ("jepa_context_mul_mat_prec_f32", c_bool, [jepa_context_p]),
+    # --- Preprocessing
     ("jepa_preprocess_default_params", jepa_preprocess_params, [jepa_model_p]),
     ("jepa_preprocess_image_file", f32_p, [jepa_model_p, c_char_p, int_p, int_p]),
     ("jepa_preprocess_image_rgb", f32_p, [jepa_model_p, u8_p, c_int, c_int, int_p, int_p]),
@@ -264,46 +288,22 @@ FUNCTIONS: list[tuple[str, object, list]] = [
     ),
     ("jepa_load_image_rgb", u8_p, [c_char_p, int_p, int_p]),
     ("jepa_resize_antialias_u8", None, [u8_p, c_int, c_int, c_int, u8_p, c_int, c_int, c_int]),
-    ("jepa_free", None, [c_void_p]),
-    # --- inference
+    # --- Encoder
+    ("jepa_token_grid", c_int64, [jepa_model_p, c_int, c_int, c_int, int_p, int_p, int_p]),
     ("jepa_encode", c_int, [jepa_context_p, POINTER(jepa_input), POINTER(jepa_output)]),
+    ("jepa_encode_hier", c_int, [jepa_context_p, POINTER(jepa_input), POINTER(jepa_output)]),
     ("jepa_pool_mean", c_int, [jepa_model_p, POINTER(jepa_output), POINTER(jepa_output)]),
     ("jepa_pool_cls", c_int, [jepa_model_p, POINTER(jepa_output), POINTER(jepa_output)]),
-    ("jepa_lewm_project", c_int, [jepa_context_p, POINTER(jepa_output), POINTER(jepa_output)]),
-    ("jepa_lewm_project_rows", c_int, [jepa_context_p, f32_p, c_int, POINTER(jepa_output)]),
-    ("jepa_head", c_int, [jepa_context_p, POINTER(jepa_output), POINTER(jepa_output)]),
-    (
-        "jepa_predict",
-        c_int,
-        [jepa_context_p, POINTER(jepa_output), i32_p, c_int, i32_p, c_int, POINTER(jepa_output)],
-    ),
-    # --- video encoders and the attentive-pool head
-    ("jepa_token_grid", c_int64, [jepa_model_p, c_int, c_int, c_int, int_p, int_p, int_p]),
+    # --- Attentive-pool head
     (
         "jepa_head_ex",
         c_int,
         [jepa_context_p, POINTER(jepa_output), POINTER(jepa_output), POINTER(jepa_output)],
     ),
+    ("jepa_head", c_int, [jepa_context_p, POINTER(jepa_output), POINTER(jepa_output)]),
     ("jepa_softmax", None, [f32_p, c_int, f32_p]),
     ("jepa_top_k", c_int, [f32_p, c_int, c_int, i32_p]),
-    # --- misc
-    ("jepa_version", c_char_p, []),
-    ("jepa_print_system_info", None, []),
-    # --- predictors and world model
-    (
-        "jepa_predict_ex",
-        c_int,
-        [
-            jepa_context_p,
-            POINTER(jepa_output),
-            i32_p,
-            c_int,
-            i32_p,
-            c_int,
-            c_int,
-            POINTER(jepa_output),
-        ],
-    ),
+    # --- Masked predictor
     (
         "jepa_predict_mod",
         c_int,
@@ -319,11 +319,33 @@ FUNCTIONS: list[tuple[str, object, list]] = [
             POINTER(jepa_output),
         ],
     ),
+    (
+        "jepa_predict_ex",
+        c_int,
+        [
+            jepa_context_p,
+            POINTER(jepa_output),
+            i32_p,
+            c_int,
+            i32_p,
+            c_int,
+            c_int,
+            POINTER(jepa_output),
+        ],
+    ),
+    (
+        "jepa_predict",
+        c_int,
+        [jepa_context_p, POINTER(jepa_output), i32_p, c_int, i32_p, c_int, POINTER(jepa_output)],
+    ),
+    # --- LeWM world model
+    ("jepa_lewm_project", c_int, [jepa_context_p, POINTER(jepa_output), POINTER(jepa_output)]),
+    ("jepa_lewm_project_rows", c_int, [jepa_context_p, f32_p, c_int, POINTER(jepa_output)]),
     ("jepa_lewm_n_frames", c_int, [jepa_model_p]),
     ("jepa_lewm_action_dim", c_int, [jepa_model_p]),
     ("jepa_lewm_predict", c_int, [jepa_context_p, f32_p, f32_p, c_int, POINTER(jepa_output)]),
     ("jepa_lewm_rollout", c_int, [jepa_context_p, f32_p, c_int, f32_p, c_int, f32_p]),
-    # --- H-JEPA hierarchical world model (jepa.family == "hjepa")
+    # --- H-JEPA hierarchical world model
     ("jepa_hjepa_n_levels", c_int, [jepa_model_p]),
     ("jepa_hjepa_embed_dim", c_int, [jepa_model_p, c_int]),
     ("jepa_hjepa_action_dim", c_int, [jepa_model_p, c_int]),
@@ -345,7 +367,7 @@ FUNCTIONS: list[tuple[str, object, list]] = [
      [jepa_context_p, c_int, f32_p, f32_p, c_int, POINTER(jepa_output)]),
     ("jepa_hjepa_rollout", c_int,
      [jepa_context_p, c_int, f32_p, c_int, f32_p, c_int, c_int, f32_p]),
-    # --- H-JEPA planning
+    # --- H-JEPA planner
     ("jepa_hjepa_level_plan_default", jepa_hjepa_level_plan, []),
     ("jepa_hjepa_plan_cost", c_int,
      [jepa_context_p, c_int, f32_p, POINTER(jepa_hjepa_goal), POINTER(jepa_hjepa_level_plan),
@@ -358,7 +380,7 @@ FUNCTIONS: list[tuple[str, object, list]] = [
     ("jepa_hjepa_plan", c_int,
      [jepa_context_p, POINTER(f32_p), POINTER(f32_p), POINTER(jepa_hjepa_level_plan), c_int,
       jepa_randn_fn, c_void_p, f32_p, POINTER(jepa_hjepa_plan_info)]),
-    # --- V-JEPA 2-AC action-conditioned world model (jepa.pred.kind == "ac")
+    # --- V-JEPA 2-AC world model
     ("jepa_ac_tokens_per_frame", c_int, [jepa_model_p]),
     ("jepa_ac_action_dim", c_int, [jepa_model_p]),
     ("jepa_ac_state_dim", c_int, [jepa_model_p]),
@@ -369,11 +391,13 @@ FUNCTIONS: list[tuple[str, object, list]] = [
      [jepa_context_p, f32_p, c_int, c_int, f32_p, f32_p, POINTER(jepa_output)]),
     ("jepa_ac_predict_all", c_int,
      [jepa_context_p, f32_p, c_int, c_int, f32_p, f32_p, POINTER(jepa_output)]),
+    ("jepa_ac_next_state", None, [jepa_model_p, f32_p, f32_p, f32_p]),
+    ("jepa_ac_energy", None, [f32_p, f32_p, c_int, c_int64, c_int64, f32_p]),
     ("jepa_ac_rollout", c_int,
      [jepa_context_p, f32_p, c_int, f32_p, f32_p, f32_p, c_int, c_int, f32_p]),
     ("jepa_ac_rollout_ex", c_int,
      [jepa_context_p, f32_p, c_int, f32_p, f32_p, f32_p, f32_p, c_int, c_int, f32_p]),
-    # --- cached planning context
+    # --- V-JEPA 2-AC cached planning context
     ("jepa_ac_context_new", jepa_ac_context_p, [jepa_context_p, f32_p, c_int, f32_p, f32_p]),
     ("jepa_ac_context_free", None, [jepa_ac_context_p]),
     ("jepa_ac_context_n_frames", c_int, [jepa_ac_context_p]),
@@ -382,34 +406,10 @@ FUNCTIONS: list[tuple[str, object, list]] = [
     ("jepa_ac_context_trim", c_int, [jepa_ac_context_p, c_int]),
     ("jepa_ac_rollout_cached", c_int,
      [jepa_context_p, jepa_ac_context_p, f32_p, f32_p, c_int, c_int, f32_p]),
+    # --- V-JEPA 2-AC planner (CEM)
     ("jepa_ac_cem_default_params", jepa_ac_cem_params, []),
     ("jepa_ac_plan", c_int,
      [jepa_context_p, jepa_ac_context_p, f32_p, POINTER(jepa_ac_cem_params), f32_p, f32_p, f32_p]),
-    # --- encoder batching
-    ("jepa_ac_next_state", None, [jepa_model_p, f32_p, f32_p, f32_p]),
-    ("jepa_ac_energy", None, [f32_p, f32_p, c_int, c_int64, c_int64, f32_p]),
-    ("jepa_context_set_max_batch", None, [jepa_context_p, c_int]),
-    ("jepa_context_max_batch", c_int, [jepa_context_p]),
-    ("jepa_context_last_batch", c_int, [jepa_context_p]),
-    # --- backend / device selection
-    ("jepa_model_default_params", jepa_model_params, []),
-    ("jepa_model_load_ex", jepa_model_p, [c_char_p, POINTER(jepa_model_params)]),
-    ("jepa_device_count", c_int, []),
-    ("jepa_device_name", c_char_p, [c_int]),
-    ("jepa_device_description", c_char_p, [c_int]),
-    ("jepa_device_memory", None, [c_int, size_p, size_p]),
-    ("jepa_model_device", c_int, [jepa_model_p]),
-    ("jepa_model_device_name", c_char_p, [jepa_model_p]),
-    ("jepa_model_is_gpu", c_bool, [jepa_model_p]),
-    ("jepa_context_set_mul_mat_prec_f32", None, [jepa_context_p, c_bool]),
-    ("jepa_context_mul_mat_prec_f32", c_bool, [jepa_context_p]),
-    # --- diagnostics capture
-    ("jepa_error_reset", None, []),
-    ("jepa_error_text", c_char_p, []),
-    # --- hierarchical encoder features (V-JEPA 2.1)
-    ("jepa_model_n_hier", c_int, [jepa_model_p]),
-    ("jepa_model_pred_input_dim", c_int, [jepa_model_p]),
-    ("jepa_encode_hier", c_int, [jepa_context_p, POINTER(jepa_input), POINTER(jepa_output)]),
 ]
 
 lib = load_library()

@@ -33,7 +33,7 @@ inline bool repeats_still_image(const std::string & family) { return family == "
 
 // Preprocess every frame on its own and concatenate the results into one NCTHW clip.
 // jepa_preprocess_frames_rgb() resizes/crops/normalises each frame independently as well (it is the
-// same per-frame loop, see src/preprocess.cpp), so for equal-sized frames this is bit-identical to
+// same per-frame loop, see src/image/preprocess.cpp), so for equal-sized frames this is bit-identical to
 // one call over the whole stack; doing it per frame is what lets a clip mix differently-sized source
 // images.  A video model with tubelet t needs a multiple of t frames, so the last frame is repeated
 // here exactly as the HF processor does.

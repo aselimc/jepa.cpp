@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Golden vectors for the V-JEPA 3-D RoPE kernel (src/rope3d.{h,cpp}, tests/test-ops.cpp).
+"""Golden vectors for the V-JEPA 3-D RoPE kernel (src/graph/rope3d.{h,cpp}, tests/test-ops.cpp).
 
 The expected outputs are captured from the *real* attention modules (identity q/k/v projections,
 the attention call stubbed out to record the rotated q), not from a re-derivation of the math:

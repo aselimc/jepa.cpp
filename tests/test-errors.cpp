@@ -322,6 +322,8 @@ static void test_loader() {
     forge(tmp("t9.gguf"), o); load_case("load/f16-operand-in-f32-graph", tmp("t9.gguf"));
     o = forge_opts{}; o.i32_ffn_up = true;
     forge(tmp("t10.gguf"), o); load_case("load/integer-matmul-weight", tmp("t10.gguf"));
+    o = forge_opts{}; o.ffn_up_3d = true;
+    forge(tmp("t18.gguf"), o); load_case("load/3d-matmul-weight", tmp("t18.gguf"));
     o = forge_opts{}; o.n_registers = 4;                // reg_tokens exist but the graph needs a match
     forge(tmp("t5.gguf"), o); load_case("load/registers-vs-pos-table", tmp("t5.gguf"), true);
 
@@ -334,7 +336,7 @@ static void test_loader() {
     o = forge_opts{}; o.head_kind = "attentive_pool";
     forge(tmp("p3.gguf"), o); load_case("load/head-without-tensors", tmp("p3.gguf"));
 
-    // V-JEPA 2-AC: every invariant src/vjepa2_ac.cpp relies on, broken one at a time. Without these
+    // V-JEPA 2-AC: every invariant src/models/ac-predictor.cpp relies on, broken one at a time. Without these
     // the graph builder would divide by a zero grid, index a conditioning row that does not exist,
     // rotate an odd head width inside jepa_rope3d_apply, or matmul the wrong action width.
     o = forge_opts{}; o.ac_pred = true; o.ac_drop_tensors = true;
@@ -723,6 +725,103 @@ static void test_hjepa() {
 // --------------------------------------------------------------------------------------------
 // 2. the API's own guards — NULL handles, empty and impossible shapes
 // --------------------------------------------------------------------------------------------
+// include/jepa.h: "Passing NULL to any entry point is defined". One line per function that takes a
+// handle or a buffer; reaching the end of each block without a crash is the assertion.
+static void test_null_arguments(jepa_model * m, jepa_context * ctx) {
+    // a null model has no properties
+    check_ok("null-model/family", jepa_model_family(nullptr) == nullptr);
+    check_ok("null-model/name", jepa_model_name(nullptr) == nullptr);
+    check_ok("null-model/label", jepa_model_label(nullptr, 0) == nullptr);
+    check_ok("null-model/file-type", jepa_model_file_type(nullptr) == -1);
+    check_ok("null-model/file-type-name", jepa_model_file_type_name(nullptr) == nullptr);
+    check_ok("null-model/n-bytes", jepa_model_n_bytes(nullptr) == 0);
+    check_ok("null-model/device", jepa_model_device(nullptr) == -1 && !jepa_model_is_gpu(nullptr));
+    check_ok("null-model/device-name", jepa_model_device_name(nullptr) == nullptr);
+    const struct { const char * name; int (*get)(const jepa_model *); } ints[] = {
+        { "embed-dim", jepa_model_embed_dim },       { "patch-size", jepa_model_patch_size },
+        { "tubelet-size", jepa_model_tubelet_size }, { "img-size", jepa_model_img_size },
+        { "n-frames", jepa_model_n_frames },         { "n-layer", jepa_model_n_layer },
+        { "n-head", jepa_model_n_head },             { "n-registers", jepa_model_n_registers },
+        { "n-prefix", jepa_model_n_prefix_tokens },  { "n-hier", jepa_model_n_hier },
+        { "pred-input-dim", jepa_model_pred_input_dim }, { "n-classes", jepa_model_n_classes },
+        { "lewm-n-frames", jepa_lewm_n_frames },     { "lewm-action-dim", jepa_lewm_action_dim },
+        { "ac-tokens-per-frame", jepa_ac_tokens_per_frame }, { "ac-action-dim", jepa_ac_action_dim },
+        { "ac-state-dim", jepa_ac_state_dim },       { "ac-max-frames", jepa_ac_max_frames },
+        { "hjepa-n-levels", jepa_hjepa_n_levels },   { "hjepa-proprio-dim", jepa_hjepa_proprio_dim },
+        { "hjepa-raw-action-dim", jepa_hjepa_raw_action_dim }, { "hjepa-frameskip", jepa_hjepa_frameskip },
+    };
+    for (const auto & g : ints) check_ok((std::string("null-model/") + g.name).c_str(), g.get(nullptr) == 0);
+    const struct { const char * name; bool (*get)(const jepa_model *); } bools[] = {
+        { "has-cls", jepa_model_has_cls },   { "has-predictor", jepa_model_has_predictor },
+        { "has-head", jepa_model_has_head }, { "has-projector", jepa_model_has_projector },
+        { "ac-normalize-reps", jepa_ac_normalize_reps },
+    };
+    for (const auto & g : bools) check_ok((std::string("null-model/") + g.name).c_str(), !g.get(nullptr));
+    const struct { const char * name; int (*get)(const jepa_model *, int); } levels[] = {
+        { "hjepa-embed-dim", jepa_hjepa_embed_dim }, { "hjepa-action-dim", jepa_hjepa_action_dim },
+        { "hjepa-action-embed-dim", jepa_hjepa_action_embed_dim }, { "hjepa-stride", jepa_hjepa_stride },
+        { "hjepa-n-frames", jepa_hjepa_n_frames },
+    };
+    for (const auto & g : levels) check_ok((std::string("null-model/") + g.name).c_str(), g.get(nullptr, 1) == 0);
+
+    // a null context, or a null buffer next to a real one
+    float buf[16] = {};
+    jepa_output out = {}, enc = { buf, 1, 8 };
+    check_ok("null-context/getters", jepa_context_n_threads(nullptr) == 0 && jepa_context_last_compute_ms(nullptr) == 0 &&
+             jepa_context_max_batch(nullptr) == 0 && jepa_context_last_batch(nullptr) == 0 && !jepa_context_mul_mat_prec_f32(nullptr));
+    jepa_context_set_max_batch(nullptr, 1);
+    jepa_context_set_mul_mat_prec_f32(nullptr, true);
+    for (jepa_context * c : { (jepa_context *) nullptr, ctx }) {
+        const float * b = c ? nullptr : buf;   // null handle with real buffers, then the reverse
+        jepa_output * o = c ? nullptr : &out;
+        const jepa_output * e = c ? nullptr : &enc;
+        check("null-args/encode-hier", jepa_encode_hier(c, nullptr, o) != 0, false);
+        check("null-args/head-ex", jepa_head_ex(c, e, o, o) != 0, false);
+        check("null-args/project", jepa_lewm_project(c, e, o) != 0, false);
+        check("null-args/project-rows", jepa_lewm_project_rows(c, b, 1, o) != 0, false);
+        check("null-args/predict-mod", jepa_predict_mod(c, e, nullptr, 1, nullptr, 1, 0, JEPA_MODALITY_AUTO, o) != 0, false);
+        check("null-args/hjepa-embed", jepa_hjepa_embed(c, b, nullptr, 1, o) != 0, false);
+        check("null-args/hjepa-lift", jepa_hjepa_lift(c, 2, b, 1, o) != 0, false);
+        check("null-args/hjepa-action-embed", jepa_hjepa_action_embed(c, 1, b, 1, o) != 0, false);
+        check("null-args/hjepa-action-encode", jepa_hjepa_action_encode(c, 2, b, 1, o) != 0, false);
+        check("null-args/hjepa-predict", jepa_hjepa_predict(c, 1, b, b, 1, o) != 0, false);
+        check("null-args/hjepa-rollout", jepa_hjepa_rollout(c, 1, b, 1, b, 1, 1, nullptr) != 0, false);
+        check("null-args/hjepa-plan-cost", jepa_hjepa_plan_cost(c, 1, b, nullptr, nullptr, b, 1, 1, nullptr, nullptr) != 0, false);
+        check("null-args/hjepa-solve", jepa_hjepa_solve(c, 1, b, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) != 0, false);
+        check("null-args/hjepa-plan", jepa_hjepa_plan(c, nullptr, nullptr, nullptr, 1, nullptr, nullptr, nullptr, nullptr) != 0, false);
+        check("null-args/ac-predict", jepa_ac_predict(c, b, 1, 1, b, b, o) != 0, false);
+        check("null-args/ac-predict-all", jepa_ac_predict_all(c, b, 1, 1, b, b, o) != 0, false);
+        check("null-args/ac-rollout", jepa_ac_rollout(c, b, 1, b, b, nullptr, 1, 1, nullptr) != 0, false);
+        check("null-args/ac-context-new", jepa_ac_context_new(c, b, 1, nullptr, b) == nullptr, false);
+        check("null-args/ac-rollout-cached", jepa_ac_rollout_cached(c, nullptr, b, nullptr, 1, 1, nullptr) != 0, false);
+        check("null-args/ac-plan", jepa_ac_plan(c, nullptr, b, nullptr, nullptr, nullptr, nullptr) != 0, false);
+    }
+    jepa_ac_context_free(nullptr);
+    check_ok("null-args/ac-context-getters", jepa_ac_context_n_frames(nullptr) == 0 && jepa_ac_context_capacity(nullptr) == 0);
+    check("null-args/ac-context-update", jepa_ac_context_update(nullptr, buf, buf, buf) != 0, false);
+    check("null-args/ac-context-trim", jepa_ac_context_trim(nullptr, 1) != 0, false);
+    check("null-args/hjepa-horizons", jepa_hjepa_horizons(nullptr, nullptr, 1, 1, 1, 0, nullptr) != 0, false);
+    check_ok("null-args/hjepa-tables", jepa_hjepa_norm_stats(m, nullptr, nullptr, nullptr, 0) == 0 &&
+             jepa_hjepa_action_prior(nullptr, 1, nullptr, 0) == 0);
+    jepa_ac_normalize(nullptr, nullptr, 1, 1);
+    jepa_ac_next_state(nullptr, nullptr, nullptr, nullptr);
+    jepa_ac_energy(nullptr, nullptr, 1, 1, 1, nullptr);
+    jepa_softmax(nullptr, 1, nullptr);
+    jepa_device_memory(-1, nullptr, nullptr);
+    check_ok("null-args/top-k", jepa_top_k(nullptr, 1, 1, nullptr) == 0);
+    check_ok("null-args/token-grid", jepa_token_grid(nullptr, 1, 8, 8, nullptr, nullptr, nullptr) == 0);
+
+    int h = 0, w = 0;
+    jepa_error_reset();
+    check("null-args/load-image-path", jepa_load_image_rgb(nullptr, &h, &w) == nullptr);
+    jepa_error_reset();
+    check("null-args/load-image-size", jepa_load_image_rgb("missing.jpg", nullptr, nullptr) == nullptr);
+    jepa_error_reset();
+    check("null-args/preprocess-file", jepa_preprocess_image_file(m, nullptr, &h, &w) == nullptr);
+    check("null-args/preprocess-params", jepa_preprocess_image_rgb_ex(nullptr, nullptr, 1, 1, &h, &w) == nullptr, false);
+    check("null-args/preprocess-frames", jepa_preprocess_frames_rgb(m, nullptr, 1, 1, 1, &h, &w) == nullptr, false);
+}
+
 static void test_api_guards(jepa_model * m, jepa_context * ctx) {
     // Freeing a null handle is a no-op, twice over. (The other half of the "after close" contract —
     // reusing a handle that WAS freed — is undefined and is not tested; see the file header.)
@@ -995,6 +1094,7 @@ int main(int argc, char ** argv) {
         if (!ctx) { printf("FAIL no context for %s\n", use.c_str()); g_fail++; }
         else {
             test_api_guards(m, ctx);
+            test_null_arguments(m, ctx);
             test_images(m);
             jepa_context_free(ctx);
             test_budget(m);

@@ -185,8 +185,8 @@ def main() -> int:
                         "outside the timed graph",
             "grouping": "by (kernel, grid) — one graph op can share a kernel with another and the "
                         "grid is what tells them apart",
-            "precision": "each model's own default accumulation precision (src/jepa.cpp, "
-                         "jepa_gpu_prec_f32_default), i.e. the shipping configuration",
+            "precision": "each model's own default accumulation precision (src/core/family.cpp, "
+                         "jepa_family::gpu_prec_f32), i.e. the shipping configuration",
             "caveat": "profiling adds launch overhead, so these milliseconds are a breakdown of one "
                       "another and not a substitute for tests/results/benchmarks-gpu.json's timings",
         },

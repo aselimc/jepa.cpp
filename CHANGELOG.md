@@ -13,13 +13,26 @@ across releases.
 - **ROS 2 packages** under `ros2/`, optional: `jepa_ros` publishes image features and offers the H-JEPA planner as a service that
   returns proposed actions, `jepa_msgs` holds the interfaces ([docs/ros2.md](docs/ros2.md)). `jepa_demo` solves simulated tasks with the planner (a robot arm
   and a walking robot in MuJoCo), with scripts that repeat the measurement and record videos.
+- `-DJEPA_SHARED=ON` builds a shared libjepa that exports the functions of `jepa.h`, marked `JEPA_API`, and none of its internals.
 
 ### Changed
 
 - The Linux and macOS wheels are published independently, and the `wheels` workflow can publish an existing tag by hand.
+- `src/` has one directory per layer (`core`, `loader`, `graph`, `image`, `models`, `planning`) instead of ten files around one
+  internal header; [docs/architecture.md](docs/architecture.md) has the map. Outputs are bit-identical on a CPU.
+- `include/jepa.h` is ordered by topic (library, devices, model, context, preprocessing, encoder, one section per predictor) with the
+  conventions stated once at the top. No name, signature or value changed.
+- libjepa keeps its copy of stb_image to itself, so a program with its own can link `libjepa.a`.
+- Every refusal over `$JEPA_MAX_GRAPH_MIB` has the same wording: the entry point, what was asked for, the estimate and the limit.
 
 ### Fixed
 
+- A NULL `jepa_model` crashed the `jepa_model_*` getters, although the header promises that NULL is defined everywhere. They
+  now return 0, false or NULL, and -1 for `jepa_model_file_type`. A NULL path or size pointer in `jepa_load_image_rgb` is refused.
+- Running out of memory inside the library is an error return with a message. The C++ exception used to leave the C API and end the
+  process, from the planner's worker threads as well. The new `alloc-failure` suite fails every allocation of every operation in turn.
+- A GGUF whose weight matrix has a third dimension is refused at load. It used to load and abort the process on the first encode.
+- 64-bit integers in GGUF metadata are range-checked as written; they were narrowed to 32 bits first.
 - The model cards of V-JEPA 2 ViT-g/16 and V-JEPA 2-AC show their parity figures; every file had a dash. ViT-g/16 is now
   measured at q4_0 too, the f32 figures quote the worst sample, and the AC q8_0 file is no longer labelled below the bar.
 

@@ -496,14 +496,14 @@ model). The parity suites register at CMake configure time and need `models/gguf
 `tests/fixtures/ref/` populated, so re-run `cmake` once after downloading and converting; `video`
 additionally needs the clips under `tests/fixtures/media/`, and `server` needs the small LeJEPA file
 and the fixture images. A checkout missing an asset registers fewer suites rather than failing.
-`errors` and `threads` need neither and always register. The methodology is in
+`errors`, `alloc-failure` and `threads` need neither and always register. The methodology is in
 [Architecture → testing and parity](architecture.md#testing-and-parity-methodology), and what the
 loader validates is in [Architecture → robustness](architecture.md#robustness).
 
 CI runs on every push to `main` and every pull request (`.github/workflows/ci.yml`): a build and
 `ctest` on Ubuntu 22.04, Ubuntu 24.04 and macOS arm64, a Metal build on macOS, an MSVC build on
 Windows, and an ASAN+UBSAN build with `detect_leaks=1`. A runner has no converted weights, so those
-jobs run the four suites that need none — `ops`, `attn`, `errors` and `threads` — and build (never
+jobs run the five suites that need none — `ops`, `attn`, `errors`, `alloc-failure` and `threads` — and build (never
 run) the fuzz target. A separate `parity` job fetches the
 LeJEPA and LeWorldModel GGUFs and their reference dumps from the Hugging Face hub and runs the
 `parity-*`, `predictor-lewm`, `batch` and `backend` suites on top; while those files are unpublished

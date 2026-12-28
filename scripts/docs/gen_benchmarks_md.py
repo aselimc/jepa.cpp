@@ -1262,7 +1262,7 @@ def build_gpu_results(runs, meta, torch_gpu, cpu_runs, skipped, doc, sweep_dir) 
                                      "is what makes the measured runs the captured path",
             "gpu_prec": "the accumulation precision of every mul_mat: f32 = GGML_PREC_F32, f16 = "
                         "cuBLAS' own compute type. Which one a GPU context picks is per family "
-                        "(src/jepa.cpp, jepa_gpu_prec_f32_default) and both settings are "
+                        "(src/core/family.cpp, jepa_family::gpu_prec_f32) and both settings are "
                         "parity-measured per family in tests/results/gpu-prec.json; "
                         "$JEPA_GPU_PREC and --gpu-prec override the family's choice for a process",
             "gpu_prec_explicit": "false = the family's own default, i.e. the shipping "
@@ -1394,7 +1394,7 @@ def render_gpu(A, blob: dict) -> None:
                  "(a host-side path, unused here)"],
         ["jepa.cpp", f"`{box.get('git_commit', '?')}`"],
         ["Precision", "the accumulation precision the model's family defaults to "
-                      "(`src/jepa.cpp`, `jepa_gpu_prec_f32_default`) unless the row's `prec` "
+                      "(`src/core/family.cpp`, `jepa_family::gpu_prec_f32`) unless the row's `prec` "
                       "column says otherwise; K/V F16 in flash attention for every file but f32"],
     ]
     A(table(cardrows, ["setting", "value"], "ll"))

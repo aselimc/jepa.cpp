@@ -469,7 +469,7 @@ int main(int argc, char ** argv) {
     std::vector<uint8_t> zeros(alignment, 0);
     size_t written = 0;
     // The header says how many bytes each tensor has; the file says how many it actually holds.
-    // Check the two agree before resizing to the first number (src/jepa-gguf.cpp does the same, and
+    // Check the two agree before resizing to the first number (src/loader/load.cpp does the same, and
     // for the same reason: a small file can promise terabytes).
     const int64_t in_size = file_size(in_path);
     for (const plan_item & it : plan) {

@@ -852,7 +852,7 @@ LEVJEPA_RESIZE_NOTE = (
     "no preprocessor_config.json ships with this checkpoint, so the pipeline is the model card's: short side -> 224 "
     "keeping aspect (long side = int(224*long/short)), centre crop 224, /255, ImageNet mean/std. The resampler used "
     "here is torchvision.transforms.v2.functional.resize(BICUBIC, antialias=True) on the uint8 CHW tensor rounded back "
-    "to uint8 -- the same reference resampler the other jepa.cpp fixtures use and the one src/preprocess.cpp targets. "
+    "to uint8 -- the same reference resampler the other jepa.cpp fixtures use and the one src/image/preprocess.cpp targets. "
     "The model card's notebook uses PIL BICUBIC instead; the two differ by at most one uint8 level on a fraction of a "
     "percent of pixels (docs/parity.md quotes the measured effect on token cosine).")
 
@@ -1143,7 +1143,7 @@ def dump_vjepa2_ac(a) -> None:
             hn = _ac_normalize(h)
             enc_rows[tag] = hn
             # The uint8 frames the transform consumed, repeated along T exactly as `encode` does, so
-            # test-parity's own-preprocessing pass can rerun src/preprocess.cpp on the real pixels.
+            # test-parity's own-preprocessing pass can rerun src/image/preprocess.cpp on the real pixels.
             fr = np.repeat(np.ascontiguousarray(obs[idx])[None], 2, axis=0)   # [2, H, W, 3] uint8
             w.add(tag, f"franka_example_traj.npz[{idx}]",
                   {"frames_u8": (fr, "THWC uint8 (the observation frame, repeated to the 2-frame clip)"),

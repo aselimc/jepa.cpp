@@ -66,7 +66,7 @@ While the major version is **0**:
 ## C API stability
 
 `include/jepa.h` is **append-only**. A declaration that ships in a release keeps its name, signature
-and meaning; new calls go into the `APPEND-ONLY` blocks at the end of the header. So code compiled
+and meaning; new calls join the section of the header they belong to. So code compiled
 against `0.1.0` compiles against every later 0.x, and the generated
 [C API reference](api.md) only ever grows. Removing or changing a declaration is a major-version
 change. `src/` and the tools carry no such promise: they are the implementation, not the interface.

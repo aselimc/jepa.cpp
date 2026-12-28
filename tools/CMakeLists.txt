@@ -13,7 +13,11 @@ foreach(tool ${JEPA_TOOLS})
     list(APPEND _tool_src video-decode.cpp)
   endif()
   add_executable(${tool} ${_tool_src})
-  target_link_libraries(${tool} PRIVATE jepa)
+  if(tool STREQUAL "jepa-info")
+    target_link_libraries(${tool} PRIVATE jepa_internal)   # prints every hyperparameter, not only the public ones
+  else()
+    target_link_libraries(${tool} PRIVATE jepa)
+  endif()
   target_include_directories(${tool} PRIVATE ${PROJECT_SOURCE_DIR}/third_party ${PROJECT_SOURCE_DIR}/src)
   target_compile_options(${tool} PRIVATE ${JEPA_WARN_FLAGS})
   # cpp-httplib runs the accept loop on its own threads and wants an explicit pthreads link on
@@ -28,7 +32,7 @@ foreach(tool ${JEPA_TOOLS})
   endif()
 endforeach()
 
-# An installed tool finds the shared ggml libraries next to it whatever the prefix is.
+# An installed tool finds the shared libraries next to it whatever the prefix is.
 if(APPLE)
   set_target_properties(${JEPA_TOOLS} PROPERTIES INSTALL_RPATH "@loader_path/../${CMAKE_INSTALL_LIBDIR}")
 elseif(UNIX)

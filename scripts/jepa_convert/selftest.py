@@ -331,7 +331,7 @@ def ac_token_ids(T: int, grid: int, n_cond: int) -> np.ndarray:
 
 
 def ac_predictor_forward(m: Model, context: np.ndarray, actions: np.ndarray, states: np.ndarray) -> np.ndarray:
-    """Executable spec of jepa.pred.kind == "ac" (src/vjepa2_ac.cpp, docs/gguf-schema.md).
+    """Executable spec of jepa.pred.kind == "ac" (src/models/ac-predictor.cpp, docs/gguf-schema.md).
 
     context [T*HW, enc_dim], actions [T, action_dim], states [T, state_dim]
     -> [T*HW, out_dim], row block t being the prediction of frame t+1 given frames 0..t.

@@ -60,6 +60,7 @@ struct forge_opts {
     bool drop_cls_tensor = false;       // cls_token = true with no enc.cls_token
     bool quantize_patch_embed = false;  // a tensor type whose block size does not divide the row
     bool f16_cls_token = false;         // an operand the graph concatenates with f32 activations
+    bool ffn_up_3d = false;             // a third dimension on a matmul weight: ggml_mul_mat asserts on it
     bool i32_ffn_up = false;            // a matmul weight of an integer type: no CPU vec_dot at all
     float ln_eps = 1e-6f;
     float pre_std0 = 0.229f;
@@ -78,8 +79,8 @@ static forge_opts forge_v21(int hier_in) {
 }
 
 static ggml_tensor * add_t(ggml_context * ctx, gguf_context * gg, const char * name,
-                           int64_t ne0, int64_t ne1, ggml_type type = GGML_TYPE_F32) {
-    ggml_tensor * t = ne1 > 0 ? ggml_new_tensor_2d(ctx, type, ne0, ne1) : ggml_new_tensor_1d(ctx, type, ne0);
+                           int64_t ne0, int64_t ne1, ggml_type type = GGML_TYPE_F32, int64_t ne2 = 1) {
+    ggml_tensor * t = ne1 > 0 ? ggml_new_tensor_3d(ctx, type, ne0, ne1, ne2) : ggml_new_tensor_1d(ctx, type, ne0);
     ggml_set_name(t, name);
     // deterministic, small and non-degenerate: a zero weight matrix would make every norm 0/0
     float * d = (float *) t->data;
@@ -233,7 +234,8 @@ static void forge(const std::string & path, const forge_opts & o) {
         add_t(ctx, gg, (p + "attn_out.bias").c_str(), D, 0);
         add_t(ctx, gg, (p + "ln2.weight").c_str(), D, 0);
         add_t(ctx, gg, (p + "ln2.bias").c_str(), D, 0);
-        add_t(ctx, gg, (p + "ffn_up.weight").c_str(), D, F, o.i32_ffn_up ? GGML_TYPE_I32 : GGML_TYPE_F32);
+        add_t(ctx, gg, (p + "ffn_up.weight").c_str(), D, F, o.i32_ffn_up ? GGML_TYPE_I32 : GGML_TYPE_F32,
+              o.ffn_up_3d ? 2 : 1);
         add_t(ctx, gg, (p + "ffn_up.bias").c_str(), F, 0);
         add_t(ctx, gg, (p + "ffn_down.weight").c_str(), F, D);
         add_t(ctx, gg, (p + "ffn_down.bias").c_str(), D, 0);

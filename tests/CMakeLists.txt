@@ -1,6 +1,6 @@
 # ctest suites (-DJEPA_BUILD_TESTS=ON, the default at top level).
 #
-# `ops`, `attn`, `errors` and `threads` need no weights and always register. Every other suite is
+# `ops`, `attn`, `errors`, `alloc-failure` and `threads` need no weights and always register. Every other suite is
 # registered when the git-ignored GGUFs and reference dumps it reads exist at configure time
 # (scripts/download_models.sh, scripts/download_fixtures.sh), so re-run cmake after fetching them.
 # Binaries land in the root of the build tree (build/jepa-embed), which is where the docs, the
@@ -67,8 +67,8 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/test-parity.cpp)
                      --samples archery_f16)
   endif()
   # --- GPU parity on the two families whose GPU mul_mat accumulation defaults to f16 -----------
-  # `hfvit` (LeJEPA) and `levjepa` are the two families jepa_gpu_prec_f32_default() answers false
-  # for (src/jepa.cpp; docs/performance.md "Accumulation precision on a GPU"), so they are the two
+  # `hfvit` (LeJEPA) and `levjepa` are the two families jepa_family::gpu_prec_f32 answers false
+  # for (src/core/family.cpp; docs/performance.md "Accumulation precision on a GPU"), so they are the two
   # whose shipped GPU default is NOT the conservative GGML_PREC_F32 one. These entries run the
   # default — no --gpu-prec, no $JEPA_GPU_PREC — against the same golden dumps and the GPU
   # threshold column, which is what makes the flipped default a tested claim rather than a
@@ -164,7 +164,7 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/test-batch.cpp)
 endif()
 if(EXISTS ${PROJECT_SOURCE_DIR}/tests/test-ops.cpp)
   add_executable(test-ops test-ops.cpp)
-  target_link_libraries(test-ops PRIVATE jepa)
+  target_link_libraries(test-ops PRIVATE jepa_internal)
   target_include_directories(test-ops PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/third_party)
   # --budget-model needs a block-causal video file to check the video path's $JEPA_MAX_GRAPH_MIB
   # guard on; without one the rope3d and mask cases still run.
@@ -180,7 +180,7 @@ endif()
 # backend or no GPU is present, so it costs a CPU-only checkout nothing.
 if(EXISTS ${PROJECT_SOURCE_DIR}/tests/test-backend.cpp)
   add_executable(test-backend test-backend.cpp)
-  target_link_libraries(test-backend PRIVATE jepa)
+  target_link_libraries(test-backend PRIVATE jepa_internal)
   target_include_directories(test-backend PRIVATE ${PROJECT_SOURCE_DIR}/src)
   if(EXISTS ${PROJECT_SOURCE_DIR}/models/gguf/lejepa-vits16-pretrain-in1k-f16.gguf)
     add_test(NAME backend COMMAND test-backend
@@ -229,6 +229,10 @@ if(EXISTS ${PROJECT_SOURCE_DIR}/tests/test-errors.cpp)
   endforeach()
   add_test(NAME errors COMMAND test-errors ${_err_args})
 endif()
+# Every allocation of every operation failing in turn, on forged files: no weights, ~1 s.
+add_executable(test-alloc-failure test-alloc-failure.cpp)
+target_link_libraries(test-alloc-failure PRIVATE jepa ${CMAKE_DL_LIBS})
+add_test(NAME alloc-failure COMMAND test-alloc-failure)
 # jepa-server end to end: a real server on a loopback port the server picks, HTTP in, the
 # embeddings compared bit for bit against the jepa-embed binary of the same build. Registered only
 # when the tool, the small model and the fixture images are all there; the binary itself prints a

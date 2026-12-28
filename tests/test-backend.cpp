@@ -8,7 +8,7 @@
 //      producing no error, no warning and a wrong answer whose cosine (0.99996) would pass this
 //      project's own f16 parity gate. jepa_graph_validate() is what turns that into a refusal, so
 //      this test builds exactly that node — ggml_roll on a view into a fused qkv tensor, the shape
-//      src/rope3d.cpp used to emit — and requires jepa_graph_alloc() to return false. The positive
+//      src/graph/rope3d.cpp used to emit — and requires jepa_graph_alloc() to return false. The positive
 //      control is the same roll on a contiguous tensor, which must be accepted and must compute.
 //   2. **The GPU encoder agrees with the CPU one.** Both backends run the same model on the same
 //      input and the per-token cosine / rel_max are reported against the CPU as reference. This is
@@ -17,7 +17,9 @@
 // Exits 0 with a "skipped" line when the build has no GPU backend or no GPU is present, so it can
 // live in the normal ctest set.
 #include "jepa.h"
-#include "jepa-internal.h"
+#include "graph/builders.h"
+#include "graph/exec.h"
+#include "jepa.h"
 
 #include <cmath>
 #include <cstdio>
@@ -39,7 +41,7 @@ static void report(const char * what, bool ok, const char * note = "") {
 static bool build_roll_graph(jepa_context * ctx, bool contiguous) {
     const int64_t D = 64, H = 4, N = 32;
     jepa_graph_begin(ctx, 64);
-    ggml_context * g = ctx->ctx_g;
+    ggml_context * g = ctx->ctx_g.get();
     ggml_tensor * base = ggml_new_tensor_3d(g, GGML_TYPE_F32, contiguous ? D : 3 * D, H, N);
     ggml_set_input(base);
     ggml_tensor * x = contiguous
