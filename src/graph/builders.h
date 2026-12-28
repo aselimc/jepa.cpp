@@ -35,11 +35,15 @@ struct jepa_block_opts {
 // accumulating an f16 weight's GEMM in F16 (max rel err 4.6e-03 vs the CPU) and in F32 (2.6e-05,
 // 177x better) — docs/architecture.md "Attention and precision".
 extern thread_local bool jepa_mul_mat_prec_f32;
+// Set the same way. True for a CPU context: jepa_build_act then uses the vectorised erf GELU of
+// graph/gelu.h, a custom op that only the CPU backend can run.
+extern thread_local bool jepa_act_on_cpu;
 
 // y = norm(x, eps) * w + b   (w / b may be nullptr)
 ggml_tensor * jepa_build_layer_norm(ggml_context * ctx, ggml_tensor * x, ggml_tensor * w, ggml_tensor * b, float eps);
 // y = w x + b   with w [in, out] (PyTorch [out, in]); b may be nullptr
 ggml_tensor * jepa_build_linear(ggml_context * ctx, ggml_tensor * x, ggml_tensor * w, ggml_tensor * b);
+// Overwrites x on a CPU context when act is JEPA_ACT_GELU_ERF, so pass a tensor nothing else reads.
 ggml_tensor * jepa_build_act(ggml_context * ctx, ggml_tensor * x, jepa_act_id act);
 // 2-layer MLP: w2(act(w1 x + b1)) + b2
 ggml_tensor * jepa_build_mlp2(ggml_context * ctx, ggml_tensor * x,

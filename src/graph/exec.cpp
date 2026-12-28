@@ -6,6 +6,7 @@
 
 void jepa_graph_begin(jepa_context * ctx, size_t max_nodes) {
     jepa_mul_mat_prec_f32 = ctx->prec_f32;   // read by jepa_build_linear while this graph is built
+    jepa_act_on_cpu       = !ctx->is_gpu;    // read by jepa_build_act
     if (max_nodes < 64) max_nodes = 64;
     const size_t mem = ggml_tensor_overhead() * max_nodes + ggml_graph_overhead_custom(max_nodes, false) + 4096;
     ctx->ctx_g.reset();   // before graph_meta, which its tensors live in, may move
